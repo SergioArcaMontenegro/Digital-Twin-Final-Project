@@ -17,7 +17,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { ZONES, PIECE_Y } from '../zones.js';
 import { headingDir } from '../layout.js';
-import { SPECIES, SPECIES_IDS, BOARDS_PER_LOG, LAYERS_PER_STACK, BOARDS_PER_STACK, PRODUCTS } from '../config.js';
+import { SPECIES, SPECIES_IDS, BOARDS_PER_LOG, LAYERS_PER_STACK, BOARDS_PER_STACK, PRODUCTS, MC_TARGET, WOOD } from '../config.js';
+import { dryLife } from './wood.js';
 import { DIMS, PALLET_PATTERN, PALLET_TOP } from '../products.js';
 import { solveWorld } from '../ik.js';
 
@@ -49,6 +50,7 @@ const DOWN = -Math.PI / 2;
 const AGV_CFG = {
   lift: { speed: 1.5, loaded: 1.0, len: 2.2 },
   fork: { speed: 1.35, loaded: 0.95, len: 2.0 },
+  forklift: { speed: 1.7, loaded: 1.1, len: 2.4 },
 };
 
 let palletSeq = 1;
@@ -69,6 +71,12 @@ export class Logistics {
     this.greenPad.reserved = false;
     this.kiln = { stacks: s.kilnStacks || [{ species: 'pino', boards: 36, left: 0 }, { species: 'roble', boards: 36, left: 0 }, { species: 'haya', boards: 36, left: 0 }, { species: 'pino', boards: 36, left: 1500 }, { species: 'nogal', boards: 36, left: 2400 }, { species: 'roble', boards: 36, left: 3600 }], doorIn: 0, doorOut: 0 };
     this.dryPad = s.dryPad || { species: 'pino', boards: 30 };
+    if (!this.dryPad.parts) this.dryPad.parts = this.dryPad.boards ? [{ boards: this.dryPad.boards, q: 0.95, mc: MC_TARGET, lots: [], id: null }] : [];
+    this.sec = s.sec || Array(6).fill(null);
+    for (const x of this.sec) if (x) delete x.reserved;
+    this.secRes = {};
+    this.deckLot = null; this.outfeedLot = null;
+    this.nmT = {};
     this.pal = this.newPalletizer();
     this.slots = {};
     const A = ZONES.ALM.geo;
@@ -84,6 +92,7 @@ export class Logistics {
       this.newAgv('AGV-B', 'lift', 1, 'Elevación · secadero → cepilladora'),
       this.newAgv('AGV-C', 'fork', 2, 'Carretilla · palés → almacén'),
       this.newAgv('AGV-D', 'fork', 3, 'Carretilla · almacén → camión'),
+      this.newForklift(),
     ];
     this.locks = {};
     this.lastCheck = 0;
@@ -92,7 +101,7 @@ export class Logistics {
   serialize() {
     return {
       yard: this.yard, greenPad: { ...this.greenPad, reserved: false },
-      kilnStacks: this.kiln.stacks, dryPad: this.dryPad,
+      kilnStacks: this.kiln.stacks.map(({ reserved, ...s }) => s), dryPad: this.dryPad, sec: this.sec.map((x) => (x ? (({ reserved, ...s }) => s)(x) : null)),
       slots: Object.fromEntries(Object.entries(this.slots).map(([k, p]) => [k, p])),
       counters: this.counters,
     };
@@ -125,6 +134,16 @@ export class Logistics {
     };
   }
 
+  newForklift() {
+    const p = this.w.plant.ports['SEC.park'];
+    return {
+      id: 'CAR-1', type: 'forklift', label: 'Carretilla de secos · con carretillero', homePort: 'SEC.park', x: p.x, z: p.z, h: p.h,
+      state: 'IDLE', mission: 'Aparcada', battery: 82, load: null, lift: 0, liftH: 0.15, reach: 0, reachTo: 1, steps: [], path: null,
+      wait: null, waitT: 0, ghost: 0, moved: 0, prio: 6, travel: 0, job: null,
+    };
+  }
+  forklift() { return this.agvs.find((a) => a.type === 'forklift'); }
+
   log(level, msg) { this.w.log(level, msg); }
   staffed(post) { return this.w.staff.postStaffed(post); }
 
@@ -138,6 +157,30 @@ export class Logistics {
     this.stepPalletizer(dt);
     this.stepTruck(dt);
     for (const a of this.agvs) this.stepAgv(a, dt);
+    this.checkNearMiss();
+  }
+
+  checkNearMiss() {
+    const f = this.forklift();
+    if (!f || f.state !== 'MOVING') return;
+    for (const a of this.agvs) {
+      if (a === f || a.state !== 'MOVING') continue;
+      const d = Math.hypot(a.x - f.x, a.z - f.z);
+      if (d < 1.9 && (!this.nmT[a.id] || this.w.t - this.nmT[a.id] > 90)) { this.nmT[a.id] = this.w.t; this.w.wood.nearMiss(a.id, f.id, (a.x + f.x) / 2, (a.z + f.z) / 2, d); }
+    }
+  }
+
+  /** Nearest moving AGV approaching the forklift (alert for the driver's PDA). */
+  forkAlert() {
+    const f = this.forklift();
+    if (!f) return null;
+    let best = null;
+    for (const a of this.agvs) {
+      if (a === f || a.state !== 'MOVING') continue;
+      const d = Math.hypot(a.x - f.x, a.z - f.z);
+      if (d < 9 && (!best || d < best.d)) best = { id: a.id, d: +d.toFixed(1) };
+    }
+    return best;
   }
 
   // ── Demanda de madera por especie (tablas) ────────────────────────────────
@@ -155,6 +198,7 @@ export class Logistics {
     if (this.deck === species) n += BOARDS_PER_LOG;
     if (this.logGantry.carrying === species && !this.logGantry.toPile) n += BOARDS_PER_LOG;
     for (const a of this.agvs) if (a.load?.kind === 'stack' && a.load.species === species) n += a.load.boards;
+    for (const s of this.sec) if (s && s.species === species) n += s.boards;
     return n;
   }
   deficit(species) {
@@ -163,13 +207,26 @@ export class Logistics {
   }
   /** Especie que conviene aserrar ahora (o null si no hay demanda). */
   sawPlan() {
-    const gp = this.greenPad;
+    const gp = this.greenPad, W = this.w.wood;
     if (gp.closing) return null;
-    if (gp.layers > 0 && gp.species && this.yard[gp.species] > 0 && this.deficit(gp.species) > 0) return gp.species;
+    if (gp.layers > 0 && gp.species && W.sawable(gp.species) > 0 && this.deficit(gp.species) > 0) return gp.species;
     let best = null, bv = 0;
-    for (const s of SPECIES_IDS) { const d = this.deficit(s); if (d > bv && this.yard[s] > 0) { bv = d; best = s; } }
+    for (const s of SPECIES_IDS) { const d = this.deficit(s); if (d > bv && W.sawable(s) > 0) { bv = d; best = s; } }
+    if (!best && this.w.settings.fefo && !gp.layers) {
+      const urgent = W.urgentSpecies(4);
+      if (urgent && W.sawable(urgent) > 0 && this.kiln.stacks.filter((s) => s.left > 0).length < this.kilnCap() - 4) best = urgent;
+    }
     if (best && gp.layers > 0 && gp.species !== best) { gp.closing = true; return null; }
     return best;
+  }
+
+  /** Species the planer will need next, if its pad cannot cover it. */
+  planerWants() {
+    const pad = this.dryPad;
+    const po = this.w.eco.plan.find((p) => p.status !== 'CANCELADA' && p.started < p.qty);
+    if (!po) return null;
+    if (pad.species === po.species && pad.boards >= PRODUCTS[po.product].boards * 2) return null;
+    return po.species;
   }
 
   // ── Camión de troncos ─────────────────────────────────────────────────────
@@ -227,6 +284,7 @@ export class Logistics {
       if (this.yard[sp] < PILE_CAP * 2) {
         const from = truckSlot(T.logs.length - 1);
         const to = pileSlot(sp, Math.min(this.yard[sp], PILE_CAP - 1));
+        const pid = T.purchaseId;
         g.state = 'Descargando camión';
         g.fromTruck = true;
         g.queue.push(
@@ -236,7 +294,7 @@ export class Logistics {
           { to: { y: park }, dur: 2 },
           { to: { x: to[0], z: to[2] }, dur: travel({ x: from[0], z: from[2] }, { x: to[0], z: to[2] }, SP) },
           { to: { y: to[1] + 0.45 }, dur: 2 },
-          { to: { claw: 0 }, dur: 0.8, done: () => { this.yard[g.carrying]++; g.carrying = null; g.toPile = false; g.fromTruck = false; this.counters.unloaded++; } },
+          { to: { claw: 0 }, dur: 0.8, done: () => { this.yard[g.carrying]++; this.w.wood.logArrived(g.carrying, pid); g.carrying = null; g.toPile = false; g.fromTruck = false; this.counters.unloaded++; } },
           { to: { y: park }, dur: 1.8 },
         );
         return;
@@ -250,8 +308,9 @@ export class Logistics {
     const from = pileSlot(sp, Math.min(i, PILE_CAP - 1));
     const deck = { x: ASE.saw.deckX, z: ASE.saw.z };
     g.state = `Llevando tronco de ${SPECIES[sp].name.toLowerCase()} a la sierra`;
+    const lot = this.w.wood.takeLog(sp);
     this.yard[sp]--;
-    g.reserved = sp;
+    g.reserved = sp; g.lot = lot?.id || null;
     g.queue.push(
       { to: { x: from[0], z: from[2], y: park }, dur: travel(g.pos, { x: from[0], z: from[2] }, SP) },
       { to: { y: from[1] + 0.45 }, dur: 2 },
@@ -259,7 +318,7 @@ export class Logistics {
       { to: { y: park }, dur: 2 },
       { to: { ...deck }, dur: travel({ x: from[0], z: from[2] }, deck, SP) },
       { to: { y: ASE.saw.y + 0.75 }, dur: 2 },
-      { to: { claw: 0 }, dur: 0.8, done: () => { this.deck = g.carrying; g.carrying = null; } },
+      { to: { claw: 0 }, dur: 0.8, done: () => { this.deck = g.carrying; this.deckLot = g.lot; g.lot = null; g.carrying = null; } },
       { to: { y: park }, dur: 1.8 },
       { to: { x: -10, z: 0 }, dur: travel(deck, { x: -10, z: 0 }, SP) },
     );
@@ -276,7 +335,8 @@ export class Logistics {
     s.t += dt;
     s.logX = ASE.saw.deckX + (ASE.saw.outX - ASE.saw.deckX) * smooth(clamp(s.t / 16, 0, 1));
     if (s.t >= 16) {
-      s.state = 'IDLE'; this.outfeed = this.deck; this.deck = null; this.counters.logs++;
+      s.state = 'IDLE'; this.outfeed = this.deck; this.outfeedLot = this.deckLot; this.deck = null; this.deckLot = null; this.counters.logs++;
+      this.w.wood.sawResidue(s.species);
       this.w.countZone('ASE', 1);
     }
   }
@@ -299,12 +359,16 @@ export class Logistics {
     g.queue.push(
       { to: { ...pick, y: top }, dur: travel(g.pos, pick, 1.8) },
       { to: { y: ASE.saw.y + 0.2 }, dur: 1.4 },
-      { to: { vac: 1 }, dur: 0.5, done: () => { g.carrying = this.outfeed; this.outfeed = null; } },
+      { to: { vac: 1 }, dur: 0.5, done: () => { g.carrying = this.outfeed; g.lot = this.outfeedLot; this.outfeed = null; this.outfeedLot = null; } },
       { to: { y: top }, dur: 1.4 },
       { to: { ...pad }, dur: travel(pick, pad, 1.8) },
       { to: { y: layerY }, dur: 1.6 },
       { to: { vac: 0 }, dur: 0.5, done: () => {
-        gp.species = g.carrying; gp.layers++; g.carrying = null;
+        const lot = this.w.wood.lot(g.lot);
+        if (!gp.layers) { gp.comp = {}; gp.q = lot?.q ?? 1; gp.mc = lot?.mc ?? WOOD[g.carrying].mc0; }
+        else gp.q = ((gp.q ?? 1) * gp.layers + (lot?.q ?? 1)) / (gp.layers + 1);
+        if (g.lot) gp.comp[g.lot] = (gp.comp[g.lot] || 0) + BOARDS_PER_LOG;
+        gp.species = g.carrying; gp.layers++; g.carrying = null; g.lot = null;
         if (gp.layers >= LAYERS_PER_STACK) { this.counters.greenStacks++; this.log('info', `Aserradero: pila verde de ${SPECIES[gp.species].name.toLowerCase()} completa · solicitado AGV-A`); }
       } },
       { to: { y: top }, dur: 1.4 },
@@ -314,15 +378,22 @@ export class Logistics {
   // ── Secadero ─────────────────────────────────────────────────────────────
   stepKiln(dt) {
     const k = this.kiln;
-    for (const s of k.stacks) if (s.left > 0) {
+    const W = this.w.wood, total = this.w.settings.kilnTime;
+    if (!W.kilnDown()) for (const s of k.stacks) if (s.left > 0) {
       s.left -= dt;
-      if (s.left <= 0) { this.counters.dryStacks++; this.log('info', `Secadero: pila de ${SPECIES[s.species].name.toLowerCase()} seca (humedad 10 %)`); }
+      if (s.mc0 !== undefined) s.mc = MC_TARGET + (s.mc0 - MC_TARGET) * Math.pow(Math.max(0, s.left) / total, 1.4);
+      if (s.left <= 0) {
+        const pen = W.kilnPenalty(s.species);
+        s.q = Math.max(0, (s.q ?? 1) - pen); s.mc = MC_TARGET; s.dryAt = this.w.t; s.kilnH = s.inAt !== undefined ? +((this.w.t - s.inAt) / 3600).toFixed(1) : null;
+        this.counters.dryStacks++;
+        this.log(pen > 0 ? 'warn' : 'info', `Secadero: pila ${s.id || ''} de ${SPECIES[s.species].name.toLowerCase()} seca (humedad ${MC_TARGET} %)${pen > 0 ? ` · secado demasiado rápido para la especie: −${Math.round(pen * 100)} % de calidad por fendas` : ''}`);
+      }
     }
     const near = (port) => this.agvs.some((a) => a.atPort === port && a.state === 'ACTION');
     k.doorIn += ((near('KILN.in') ? 1 : 0) - k.doorIn) * Math.min(1, dt * 2);
     k.doorOut += ((near('KILN.out') ? 1 : 0) - k.doorOut) * Math.min(1, dt * 2);
   }
-  kilnCap() { return 12; }
+  kilnCap() { return 12 + (this.kilnExtra || 0); }
 
   /** Especie que necesita la cepilladora y si hay que retirar lo que queda en su pila. */
   cepNeed() {
@@ -332,7 +403,8 @@ export class Logistics {
     const usable = pos.find((po) => po.species === pad.species && pad.boards >= PRODUCTS[po.product].boards);
     if (usable && pad.boards >= PRODUCTS[usable.product].boards * 2) return null;     // hay material para un rato
     for (const po of pos) {
-      const dry = this.kiln.stacks.find((s) => s.species === po.species && s.left <= 0);
+      const dry = this.kiln.stacks.find((s) => s.species === po.species && s.left <= 0 && !s.reserved)
+        || this.sec.find((s) => s && s.species === po.species && !s.reserved);
       if (!dry) continue;
       if (pad.boards > 0 && pad.species !== po.species) {
         if (usable) return null;                                    // primero se gasta lo que hay
@@ -358,6 +430,7 @@ export class Logistics {
           pl.ready = true; pl.readyAt = w.t;
           pl.id = `PL-${palletSeq++}`;
           this.counters.pallets++;
+          this.w.wood.palletPassport(pl);
           this.log('info', `Paletizado: palé ${pl.id} (${pl.items.length} ${PRODUCTS[pl.items[0].product].unit}) enfardado · solicitado AGV-C`);
         }
       }
@@ -410,7 +483,7 @@ export class Logistics {
       mv(ik(pick, 0.5), 1.3), mv(qPick, 0.9),
       cl(1, 0.5, () => {
         tray.picked = true;
-        P.carrying = { product: tray.product, species: tray.species, tone: tray.tone, orderId: tray.orderId, poId: tray.poId };
+        P.carrying = { product: tray.product, species: tray.species, tone: tray.tone, orderId: tray.orderId, poId: tray.poId, q: tray.q, mc: tray.mc, lots: tray.lots, kiln: tray.kiln };
         w.line.unitPicked(tray);
       }),
       mv(ik(pick, 0.6), 0.9), mv(ik(place, 0.6, rPlace), 1.5), mv(ik(place, 0, rPlace), 0.9),
@@ -477,18 +550,23 @@ export class Logistics {
   dispatch(a) {
     const w = this.w;
     if (a.battery < 22) { a.mission = 'Batería baja · a cargar'; a.steps = [...this.toPort(a.homePort)]; a.charging = true; return; }
+    if (a.type === 'forklift') {
+      const hp = this.port(a.homePort);
+      if (Math.hypot(a.x - hp.x, a.z - hp.z) > 0.9) { a.mission = 'Volviendo al aparcamiento'; a.steps = this.toPort(a.homePort); }
+      return;
+    }
     if (a.id === 'AGV-A') {
       const gp = this.greenPad;
-      if ((gp.layers >= LAYERS_PER_STACK || (gp.closing && gp.layers > 0)) && !gp.reserved && this.kiln.stacks.filter((s) => s.left > 0).length < this.kilnCap()) {
+      if ((gp.layers >= LAYERS_PER_STACK || (gp.closing && gp.layers > 0)) && !gp.reserved && !this.w.wood.kilnDown() && this.kiln.stacks.filter((s) => s.left > 0).length < this.kilnCap()) {
         gp.reserved = true;
         a.mission = 'Hacia la pila verde';
         a.steps = [
           ...this.toPort('ASE.pad'),
-          this.act('lift', 3, () => { a.load = { kind: 'stack', species: gp.species, boards: gp.layers * BOARDS_PER_LOG, dry: false }; gp.layers = 0; gp.closing = false; gp.reserved = false; gp.species = null; }),
+          this.act('lift', 3, () => { a.load = { kind: 'stack', species: gp.species, boards: gp.layers * BOARDS_PER_LOG, dry: false, comp: gp.comp || {}, mc: gp.mc ?? WOOD[gp.species].mc0, q: gp.q ?? 1 }; gp.layers = 0; gp.closing = false; gp.reserved = false; gp.species = null; gp.comp = {}; }),
           { kind: 'call', fn: () => { a.mission = 'Pila verde → secadero'; } },
           ...this.leavePort('ASE.pad'),
           ...this.toPort('KILN.in'),
-          this.act('drop', 4, () => { this.kiln.stacks.push({ species: a.load.species, boards: a.load.boards, left: w.settings.kilnTime }); a.load = null; this.log('info', `AGV-A: pila verde entregada al secadero`); }),
+          this.act('drop', 4, () => { this.kiln.stacks.push(this.greenToKiln(a.load)); a.load = null; this.log('info', `AGV-A: pila verde entregada al secadero`); }),
           ...this.leavePort('KILN.in'),
         ];
       }
@@ -500,31 +578,40 @@ export class Logistics {
           a.mission = 'Retirando pila de otra especie';
           steps.push(
             ...this.toPort('CEP.pad'),
-            this.act('lift', 3, () => { a.load = { kind: 'stack', species: this.dryPad.species, boards: this.dryPad.boards, dry: true }; this.dryPad.boards = 0; }),
+            this.act('lift', 3, () => { a.load = { kind: 'stack', species: this.dryPad.species, boards: this.dryPad.boards, dry: true, stack: this.padToStack() }; }),
             ...this.leavePort('CEP.pad'),
             ...this.toPort('KILN.out'),
-            this.act('drop', 3, () => { this.kiln.stacks.push({ species: a.load.species, boards: a.load.boards, left: 0 }); a.load = null; }),
+            this.act('drop', 3, () => { this.kiln.stacks.push(a.load.stack); a.load = null; }),
           );
-        } else {
-          a.mission = `Hacia el secadero (${SPECIES[need.species].name.toLowerCase()})`;
-          steps.push(...this.toPort('KILN.out'));
+        }
+        const fromSec = this.pickDryStack(need.species) < 0 && this.sec.some((s) => s && s.species === need.species && !s.reserved);
+        const src = fromSec ? 'SEC.in' : 'KILN.out';
+        if (need.returnFirst) { if (fromSec) steps.push(...this.leavePort('KILN.out'), ...this.toPort(src)); }
+        else {
+          a.mission = fromSec ? `Hacia el almacén de secos (${SPECIES[need.species].name.toLowerCase()})` : `Hacia el secadero (${SPECIES[need.species].name.toLowerCase()})`;
+          steps.push(...this.toPort(src));
         }
         steps.push(
           this.act('lift', 4, () => {
-            const i = this.kiln.stacks.findIndex((s) => s.species === need.species && s.left <= 0);
-            if (i < 0) { a.load = null; return; }
-            const s = this.kiln.stacks.splice(i, 1)[0];
-            a.load = { kind: 'stack', species: s.species, boards: s.boards, dry: true };
+            let s = null;
+            if (fromSec) {
+              const j = this.sec.findIndex((x) => x && x.species === need.species && !x.reserved);
+              if (j >= 0) { s = this.sec[j]; this.sec[j] = null; }
+            } else {
+              const i = this.pickDryStack(need.species);
+              if (i >= 0) s = this.kiln.stacks.splice(i, 1)[0];
+            }
+            if (!s) { a.load = null; return; }
+            a.load = { kind: 'stack', species: s.species, boards: s.boards, dry: true, stack: s };
             a.mission = 'Pila seca → cepilladora';
           }),
-          ...this.leavePort('KILN.out'),
+          ...this.leavePort(src),
           { kind: 'call', fn: (ag) => { if (!ag.load) { ag.steps = []; ag.mission = 'Sin pila seca'; } } },
           ...this.toPort('CEP.pad'),
           this.act('drop', 3, () => {
-            const pad = this.dryPad;
-            if (pad.boards > 0 && pad.species !== a.load.species) { this.kiln.stacks.push({ species: pad.species, boards: pad.boards, left: 0 }); pad.boards = 0; }
-            pad.species = a.load.species; pad.boards += a.load.boards; a.load = null;
-            this.log('info', `AGV-B: pila seca de ${SPECIES[pad.species].name.toLowerCase()} en la cepilladora`);
+            this.stackToPad(a.load.stack);
+            a.load = null;
+            this.log('info', `AGV-B: pila seca de ${SPECIES[this.dryPad.species].name.toLowerCase()} en la cepilladora`);
           }),
           ...this.leavePort('CEP.pad'),
         );
@@ -583,6 +670,7 @@ export class Logistics {
 
   stepAgv(a, dt) {
     const w = this.w;
+    if (a.type === 'forklift' && !this.staffed('CAR')) { a.state = 'IDLE'; a.wait = 'Sin carretillero'; return; }
     if (a.ghost > 0) a.ghost -= dt;
     const hp = this.port(a.homePort);
     const atHome = Math.hypot(a.x - hp.x, a.z - hp.z) < 0.9;
@@ -702,10 +790,11 @@ export class Logistics {
       const dist = Math.hypot(vx, vz);
       // un AGV aparcado en su cargador solo estorba si está justo delante
       const parked = o.state === 'IDLE' && !o.steps.length;
-      if (dist > (parked ? 2.3 : 3.4)) continue;
+      const human = o.type === 'forklift' && a.type !== 'forklift' && !parked;
+      if (dist > (parked ? 2.3 : human ? 5 : 3.4)) continue;
       const ahead = vx * dx + vz * dz;
       const lat = Math.abs(vx * dz - vz * dx);
-      if (ahead > 0.3 && lat < (parked ? 1.2 : 1.75)) return o;
+      if (ahead > 0.3 && lat < (parked ? 1.2 : human ? 2.4 : 1.75)) return o;
     }
     return null;
   }
@@ -739,6 +828,13 @@ export class Logistics {
     const nav = this.w.plant.nav;
     this.locks = {};
     for (const a of this.agvs) {
+      if (a.type === 'forklift') {
+        if (!nav.isFree(a.x, a.z)) { const f = nav.nearestFree(a.x, a.z); if (f) [a.x, a.z] = nav.center(f[0], f[1]); }
+        a.steps = []; a.path = null; a.atPort = null; a.wait = null; a.waitT = 0; a.reach = 0; a.liftH = 0.15;
+        if (a.job && a.load) a.steps = this.forkDeliverSteps(a);
+        else if (a.job) this.abortForkJob(a, 'distribución cambiada');
+        continue;
+      }
       if (!nav.isFree(a.x, a.z)) { const f = nav.nearestFree(a.x, a.z); if (f) [a.x, a.z] = nav.center(f[0], f[1]); }
       a.steps = []; a.path = null; a.atPort = null; a.wait = null; a.waitT = 0; a.reach = 0; a.liftH = 0.15;
       if (a.type === 'lift') a.lift = a.load ? 1 : 0;
@@ -751,14 +847,10 @@ export class Logistics {
       const L = a.load;
       if (a.id === 'AGV-A') {
         a.mission = 'Pila verde → secadero';
-        a.steps = [...this.toPort('KILN.in'), this.act('drop', 4, () => { this.kiln.stacks.push({ species: L.species, boards: L.boards, left: this.w.settings.kilnTime }); a.load = null; }), ...this.leavePort('KILN.in')];
+        a.steps = [...this.toPort('KILN.in'), this.act('drop', 4, () => { this.kiln.stacks.push(this.greenToKiln(L)); a.load = null; }), ...this.leavePort('KILN.in')];
       } else if (a.id === 'AGV-B') {
         a.mission = 'Pila seca → cepilladora';
-        a.steps = [...this.toPort('CEP.pad'), this.act('drop', 3, () => {
-          const pad = this.dryPad;
-          if (pad.boards > 0 && pad.species !== L.species) { this.kiln.stacks.push({ species: pad.species, boards: pad.boards, left: 0 }); pad.boards = 0; }
-          pad.species = L.species; pad.boards += L.boards; a.load = null;
-        }), ...this.leavePort('CEP.pad')];
+        a.steps = [...this.toPort('CEP.pad'), this.act('drop', 3, () => { this.stackToPad(L.stack); a.load = null; }), ...this.leavePort('CEP.pad')];
       } else if (a.id === 'AGV-C') {
         let free = Object.keys(this.slotRes).find((k) => this.slotRes[k] === a.id);
         if (!free) { free = Object.keys(this.slots).find((k) => !this.slots[k] && !this.slotRes[k]); if (free) this.slotRes[free] = a.id; }
@@ -774,6 +866,126 @@ export class Logistics {
     }
   }
 
+
+  // ── Wood stacks between kiln, dry store and planer ───────────────────────
+  greenToKiln(load) {
+    const meta = this.w.wood.newStackMeta(load.comp || {}, load.mc ?? WOOD[load.species].mc0, load.q ?? 1);
+    return { species: load.species, boards: load.boards, left: this.w.settings.kilnTime, ...meta, mc0: meta.mc, inAt: this.w.t };
+  }
+
+  /** Index of the dry stack of `species` to take from the kiln: least remaining life (FEFO) or first (FIFO). */
+  pickDryStack(species) {
+    const idx = this.kiln.stacks.map((s, i) => [s, i]).filter(([s]) => s.species === species && s.left <= 0 && !s.reserved);
+    if (!idx.length) return -1;
+    if (!this.w.settings.fefo) return idx[0][1];
+    const emcEnv = this.w.wood.air().emcCov;
+    idx.sort(([a], [b]) => dryLife(a.mc ?? MC_TARGET, a.q ?? 1, emcEnv) - dryLife(b.mc ?? MC_TARGET, b.q ?? 1, emcEnv));
+    return idx[0][1];
+  }
+
+  /** What is left on the planer pad, as a dry stack. */
+  padToStack() {
+    const pad = this.dryPad, parts = pad.parts || [];
+    const n = Math.max(1, parts.reduce((a, p) => a + p.boards, 0));
+    const q = parts.reduce((a, p) => a + p.q * p.boards, 0) / n || 0.95;
+    const mc = parts.reduce((a, p) => a + p.mc * p.boards, 0) / n || MC_TARGET;
+    const comp = {};
+    for (const p of parts) for (const l of p.lots || []) comp[l] = (comp[l] || 0) + 1;
+    const s = { species: pad.species, boards: pad.boards, left: 0, ...this.w.wood.newStackMeta(comp, mc, q), kilnH: parts[0]?.kiln?.hours ?? null };
+    pad.boards = 0; pad.parts = [];
+    return s;
+  }
+
+  stackToPad(s) {
+    const pad = this.dryPad;
+    if (pad.boards > 0 && pad.species !== s.species) this.kiln.stacks.push(this.padToStack());
+    pad.species = s.species; pad.boards += s.boards;
+    pad.parts ||= [];
+    pad.parts.push({ id: s.id, boards: s.boards, q: s.q ?? 0.95, mc: s.mc ?? MC_TARGET, lots: Object.keys(s.comp || {}), kiln: { hours: s.kilnH ?? null, mcIn: s.mc0 ? Math.round(s.mc0) : null } });
+  }
+
+  /** Boards for one unit of product: consumed in order, with the quality and lots they carry. */
+  takeBoards(n) {
+    const pad = this.dryPad;
+    pad.boards -= n;
+    let left = n, qs = 0, mcs = 0, kiln = null;
+    const lots = new Set();
+    while (left > 0 && pad.parts?.length) {
+      const p = pad.parts[0], k = Math.min(left, p.boards);
+      qs += p.q * k; mcs += p.mc * k; kiln ||= p.kiln;
+      for (const l of p.lots || []) lots.add(l);
+      p.boards -= k; left -= k;
+      if (p.boards <= 0) pad.parts.shift();
+    }
+    if (left > 0) { qs += 0.95 * left; mcs += MC_TARGET * left; }
+    return { q: qs / n, mc: mcs / n, lots: [...lots], kiln };
+  }
+
+  // ── Forklift jobs (accepted from the driver's PDA) ──────────────────────
+  startForkJob(t, u) {
+    const f = this.forklift();
+    if (!f || f.job || (f.steps.length && !String(f.mission).startsWith('Volviendo'))) return false;
+    if (!this.staffed('CAR')) return false;
+    const [, kind, stackId] = t.ref.split(':');
+    if (kind === 'SEC') {
+      const s = this.kiln.stacks.find((x) => x.id === stackId && x.left <= 0 && !x.reserved);
+      const slot = this.sec.findIndex((x, i) => !x && !this.secRes[i]);
+      if (!s || slot < 0) { this.w.staff.cancelTaskByRef(t.ref); return false; }
+      s.reserved = f.id; this.secRes[slot] = f.id;
+      f.job = { kind, stackId, slot, ref: t.ref, by: u.name };
+      f.mission = `Hacia la pila ${stackId} (secadero)`;
+      f.steps = [
+        ...this.toPort('KILN.out'),
+        this.act('forkPick', 4, () => {
+          const i = this.kiln.stacks.findIndex((x) => x.id === stackId);
+          if (i < 0) { f.load = null; return; }
+          const st = this.kiln.stacks.splice(i, 1)[0];
+          delete st.reserved;
+          f.load = { kind: 'stack', species: st.species, boards: st.boards, dry: true, stack: st };
+        }, { level: 0.14 }),
+        ...this.leavePort('KILN.out'),
+        { kind: 'call', fn: (ag) => { if (!ag.load) this.abortForkJob(ag, 'la pila ya no estaba'); else ag.steps.push(...this.forkDeliverSteps(ag)); } },
+      ];
+    } else return false;
+    this.log('info', `${u.name} acepta en la PDA: ${t.title}`);
+    return true;
+  }
+
+  forkDeliverSteps(f) {
+    const job = f.job;
+    if (job.kind === 'SEC') {
+      f.mission = `Pila ${job.stackId} → almacén de secos`;
+      let slot = job.slot;
+      if (this.sec[slot]) { slot = this.sec.findIndex((x, i) => !x && (!this.secRes[i] || this.secRes[i] === f.id)); job.slot = slot; }
+      if (slot < 0) { f.mission = 'Pila seca → cepilladora (almacén lleno)'; return [...this.toPort('KILN.out'), this.act('forkPlace', 4, () => { this.kiln.stacks.push(f.load.stack); f.load = null; this.finishForkJob(f, false); }, { level: 0.14 }), ...this.leavePort('KILN.out')]; }
+      return [
+        ...this.toPort('SEC.in'),
+        this.act('forkPlace', 4, () => { this.sec[slot] = f.load.stack; delete this.secRes[slot]; f.load = null; this.w.wood.kpi.rescued++; this.finishForkJob(f, true); }, { level: 0.14 }),
+        ...this.leavePort('SEC.in'),
+      ];
+    }
+    return [];
+  }
+
+  finishForkJob(f, ok) {
+    const job = f.job;
+    if (!job) return;
+    this.w.staff.closeTaskByRef(job.ref, job.by);
+    if (ok) this.log('ok', `Carretilla: pila ${job.stackId} protegida en el almacén de secos (${job.by})`);
+    f.job = null;
+  }
+
+  abortForkJob(f, why) {
+    const job = f.job;
+    if (!job) return;
+    for (const s of this.kiln.stacks) if (s.reserved === f.id) delete s.reserved;
+    for (const s of this.sec) if (s && s.reserved === f.id) delete s.reserved;
+    for (const k of Object.keys(this.secRes)) if (this.secRes[k] === f.id) delete this.secRes[k];
+    this.w.staff.cancelTaskByRef(job.ref);
+    this.log('warn', `Carretilla: tarea anulada (${why})`);
+    f.job = null; f.steps = [];
+  }
+
   // ── Instantánea para el visor ─────────────────────────────────────────────
   snapshot() {
     const P = this.pal;
@@ -783,16 +995,20 @@ export class Logistics {
       logGantry: { ...rnd(this.logGantry.pos), carrying: this.logGantry.carrying, state: this.logGantry.state },
       deck: this.deck, saw: { state: this.saw.state, logX: +this.saw.logX.toFixed(2), species: this.saw.species }, outfeed: this.outfeed,
       stacker: { ...rnd(this.stacker.pos), carrying: this.stacker.carrying, state: this.stacker.state },
-      greenPad: { species: this.greenPad.species, layers: this.greenPad.layers, closing: this.greenPad.closing },
-      kiln: { stacks: this.kiln.stacks.map((s) => ({ species: s.species, boards: s.boards, left: Math.max(0, Math.round(s.left)) })), doorIn: +this.kiln.doorIn.toFixed(2), doorOut: +this.kiln.doorOut.toFixed(2) },
-      dryPad: this.dryPad,
+      greenPad: { species: this.greenPad.species, layers: this.greenPad.layers, closing: this.greenPad.closing, q: +(this.greenPad.q ?? 1).toFixed(3) },
+      kiln: { stacks: this.kiln.stacks.map((s) => ({ id: s.id, species: s.species, boards: s.boards, left: Math.max(0, Math.round(s.left)), q: +(s.q ?? 1).toFixed(3), mc: +(s.mc ?? MC_TARGET).toFixed(1) })), doorIn: +this.kiln.doorIn.toFixed(2), doorOut: +this.kiln.doorOut.toFixed(2), down: this.w.wood.kilnDown() },
+      dryPad: { species: this.dryPad.species, boards: this.dryPad.boards },
+      sec: this.sec.map((s) => (s ? { id: s.id, species: s.species, boards: s.boards, q: +(s.q ?? 1).toFixed(3) } : null)),
+      sprinklers: this.w.wood.sprinklers, yardQ: Object.fromEntries(SPECIES_IDS.map((sp) => { const ls = this.w.wood.yardLots(sp); return [sp, ls.length ? +Math.min(...ls.map((l) => l.q)).toFixed(3) : null]; })),
+      quarantine: Object.fromEntries(SPECIES_IDS.map((sp) => [sp, this.w.wood.lots.some((l) => l.species === sp && l.status === 'CUARENTENA' && l.logs > 0)])),
       pal: { q: P.q.map((v) => +v.toFixed(4)), clamp: +P.clamp.toFixed(3), gap: P.gap, carrying: P.carrying, state: P.state,
         target: P.target, pallets: P.pallets.map((p) => ({ index: p.index, present: p.present, items: p.items, wrap: +p.wrap.toFixed(3), ready: p.ready, closing: p.closing })) },
       truck: { state: this.truck.state, x: +this.truck.x.toFixed(2), pallets: this.truck.pallets.map(miniPallet) },
       agvs: this.agvs.map((a) => ({
         id: a.id, type: a.type, label: a.label, x: +a.x.toFixed(3), z: +a.z.toFixed(3), h: +a.h.toFixed(4), state: a.state, mission: a.mission,
         wait: a.wait, battery: +a.battery.toFixed(1), lift: +a.lift.toFixed(3), liftH: +a.liftH.toFixed(3), reach: +a.reach.toFixed(3), reachTo: a.reachTo,
-        load: a.load ? (a.load.kind === 'stack' ? { kind: 'stack', species: a.load.species, boards: a.load.boards, dry: a.load.dry } : { kind: 'pallet', pallet: miniPallet(a.load.pallet) }) : null,
+        load: a.load ? (a.load.kind === 'stack' ? { kind: 'stack', species: a.load.species, boards: a.load.boards, dry: a.load.dry, q: +(a.load.stack?.q ?? a.load.q ?? 1).toFixed(3) } : { kind: 'pallet', pallet: miniPallet(a.load.pallet) }) : null,
+        job: a.job ? { kind: a.job.kind, stackId: a.job.stackId, by: a.job.by } : undefined,
         path: a.state !== 'IDLE' && a.steps[0]?.kind === 'goto' && a.steps[0].path ? [[+a.x.toFixed(2), +a.z.toFixed(2)], ...a.steps[0].path.slice(a.steps[0].i)] : null,
         travel: Math.round(a.travel),
       })),

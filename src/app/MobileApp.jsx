@@ -19,7 +19,11 @@ const api = connect({ want: ['state'], app: 'app' });
 const TASK_LABEL = {
   APROBAR: { ok: 'Aprobar', no: 'Rechazar' }, OT_PREV: { ok: 'Autorizar parada en HMI' }, OT_CORR: { ok: 'Empezar reparación' },
   RECEPCION: { ok: 'Dar entrada al camión' }, EXPEDICION: { ok: 'Confirmar salida' }, OFERTA: { ok: 'Aceptar pedido', no: 'Rechazar' },
+  MOVER: { ok: 'Aceptar y llevar' }, RIEGO: { ok: 'Hecho', no: 'Ahora no' }, INSPECCION: { ok: 'Inspeccionado' }, OT_SEC: { ok: 'Empezar reparación' },
 };
+const n1 = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-ES', { maximumFractionDigits: 1 }));
+const lifeTone = (h) => (h === null || h === undefined ? 'ok' : h < 6 ? 'err' : h < 24 ? 'warn' : 'ok');
+const lifeText = (h) => (h === null || h === undefined ? '> 10 días' : `${n1(h)} h`);
 const MY_ZONES = (u) => POSTS.filter((p) => p.role === u.role).flatMap((p) => p.zones);
 
 export default function MobileApp() {
@@ -72,8 +76,9 @@ function ShiftCard({ st, me }) {
   const max = Math.max(1, ...keys.map((k) => mine[k]));
   const plantWide = ['jefe', 'gerente', 'comercial'].includes(me.role);
   const zoneUnits = ['aserrador'].includes(me.role) ? zone.ASE || 0 : me.role === 'cepillador' ? zone.CEP || 0 : me.role === 'mecanizado' ? (zone.CNC || 0) + (zone.LIJ || 0) : me.role === 'montaje' ? (zone.ENS || 0) + (zone.BAR || 0) : zone.PAL || 0;
-  const unit = me.role === 'aserrador' ? 'troncos aserrados por ti' : me.role === 'mecanizado' || me.role === 'montaje' ? 'piezas procesadas por ti' : me.role === 'cepillador' ? 'unidades cepilladas por ti' : me.role === 'mantenimiento' ? 'órdenes de trabajo cerradas' : plantWide ? 'unidades terminadas en la planta' : 'unidades paletizadas por ti';
-  const n = plantWide ? zone.PAL || 0 : mine[st.shiftKey] || 0;
+  const unit = me.role === 'carretillero' ? 'pilas movidas por ti' : me.role === 'aserrador' ? 'troncos aserrados por ti' : me.role === 'mecanizado' || me.role === 'montaje' ? 'piezas procesadas por ti' : me.role === 'cepillador' ? 'unidades cepilladas por ti' : me.role === 'mantenimiento' ? 'órdenes de trabajo cerradas' : plantWide ? 'unidades terminadas en la planta' : 'unidades paletizadas por ti';
+  const forkMoves = st.tasks.filter((t) => t.type === 'MOVER' && t.status === 'HECHA' && t.doneBy === me.name).length;
+  const n = me.role === 'carretillero' ? forkMoves : plantWide ? zone.PAL || 0 : mine[st.shiftKey] || 0;
   return (
     <section className="card hero">
       <h2>Fabricado en este turno</h2>
@@ -133,6 +138,7 @@ function Home({ st, me, act, go, tasks }) {
       {r === 'mecanizado' && <><CurrentWork st={st} /><RobotsCard st={st} cells={['CNC', 'LIJ']} /></>}
       {r === 'montaje' && <><CurrentWork st={st} /><RobotsCard st={st} cells={['ENS', 'BAR']} /></>}
       {r === 'logistica' && <LogisticsHome st={st} />}
+      {r === 'carretillero' && <ForkHome st={st} act={act} tasks={tasks} />}
       {r === 'mantenimiento' && <MaintHome st={st} />}
       {(r === 'jefe' || r === 'gerente') && <BossHome st={st} act={act} />}
       {r === 'comercial' && <SalesHome st={st} />}
@@ -150,6 +156,13 @@ function SawHome({ st }) {
         {SPECIES_IDS.map((k) => <div key={k} className="kv"><span>{SPECIES[k].name}</span><span className="grow"><Bar v={st.yard[k]} max={30} /></span><b>{st.yard[k]}</b></div>)}
       </section>
       <section className="card">
+        <h2>Troncos por vida restante (FEFO)</h2>
+        {st.wood.lots.length ? st.wood.lots.slice(0, 6).map((l) => (
+          <div key={l.id} className="kv"><span><b>{l.id}</b> · {l.logs} de {SPECIES[l.species].name.toLowerCase()}{l.status === 'CUARENTENA' ? ' · cuarentena' : l.sprinkler ? ' · regado' : ''}</span><Chip tone={l.status === 'CUARENTENA' ? 'err' : lifeTone(l.life)}>{l.status === 'CUARENTENA' ? 'sin serrar' : lifeText(l.life)}</Chip></div>
+        )) : <Empty>Patio vacío.</Empty>}
+        <p className="muted small">Fuera: {n1(st.wood.climate.tExt)} °C y {st.wood.climate.hrExt} % · el pórtico sierra primero el lote que caduca antes.</p>
+      </section>
+      <section className="card">
         <h2>Camiones de troncos</h2>
         {trucks.length ? trucks.map((p) => <div key={p.id} className="kv"><span>{p.id} · {p.logs} de {SPECIES[p.species].name.toLowerCase()}</span><b>{p.status === 'EN_CAMINO' ? `en ${fmtDur(Math.max(0, p.eta - st.t))}` : p.status.toLowerCase().replace('_', ' ')}</b></div>) : <Empty>No hay camiones en camino.</Empty>}
       </section>
@@ -161,6 +174,46 @@ function SawHome({ st }) {
     </>
   );
 }
+function ForkHome({ st, act, tasks }) {
+  const f = st.agvs.find((a) => a.type === 'forklift');
+  const W = st.wood;
+  const moves = tasks.filter((t) => t.type === 'MOVER').sort((a, b) => (a.life ?? 999) - (b.life ?? 999));
+  const stacks = [...W.kilnStacks.filter((s) => s.where !== 'secando'), ...W.sec.filter(Boolean)].sort((a, b) => (a.life ?? 1e9) - (b.life ?? 1e9)).slice(0, 6);
+  return (
+    <>
+      {st.forkAlert && <div className="pda-alert">⚠ {st.forkAlert.id} a {n1(st.forkAlert.d)} m: cuidado en el cruce</div>}
+      <section className="card">
+        <h2>Carretilla {f?.id}</h2>
+        {f ? (
+          <>
+            <div className="kv"><span>{f.job ? `Llevando ${f.job.stackId} ${f.job.kind === 'SEC' ? 'al almacén de secos' : 'a la cepilladora'}` : f.mission}</span><b className={f.battery < 25 ? 'err' : ''}>{f.battery} %</b></div>
+            {f.wait && <p className="warn small">{f.wait}</p>}
+          </>
+        ) : <Empty>Sin carretilla.</Empty>}
+      </section>
+      <section className="card">
+        <h2>Qué mover primero</h2>
+        {moves.length ? moves.map((t) => (
+          <div key={t.id} className={`task ${t.life !== undefined && t.life < 6 ? 'urgent' : ''}`}>
+            <div className="row"><b>{t.title}</b>{t.life !== undefined && <Chip tone={lifeTone(t.life)}>{t.life} h</Chip>}{t.status === 'EN_CURSO' && <Chip tone="info">en curso</Chip>}</div>
+            {t.detail && <p className="small">{t.detail}</p>}
+            {t.status === 'PENDIENTE' && <button className="btn primary block" onClick={() => act('doTask', { id: t.id, action: 'approve' }, 'Tarea aceptada · la carretilla sale')}>Aceptar y llevar</button>}
+          </div>
+        )) : <Empty>Nada urgente: todas las pilas secas aguantan.</Empty>}
+      </section>
+      <section className="card">
+        <h2>Pilas secas por vida restante</h2>
+        {stacks.length ? stacks.map((s) => <div key={s.id} className="kv"><span><b>{s.id}</b> · {SPECIES[s.species].name.toLowerCase()} · {s.where}</span><Chip tone={lifeTone(s.life)}>{lifeText(s.life)}</Chip></div>) : <Empty>No hay pilas secas esperando.</Empty>}
+        <p className="muted small">A la salida del secadero la madera tiende a {n1(W.climate.emcCov)} % de humedad; en el almacén de secos, a {n1(W.climate.emcSec)} %.</p>
+      </section>
+      <section className="card">
+        <h2>Almacén de secos</h2>
+        <div className="kv"><span>Huecos ocupados</span><b>{W.sec.filter(Boolean).length} / {W.sec.length}</b></div>
+      </section>
+    </>
+  );
+}
+
 function PlanerHome({ st }) {
   const next = st.plan.filter((p) => p.started < p.qty && p.status !== 'CANCELADA').slice(0, 4);
   return (
@@ -306,7 +359,7 @@ function TaskCard({ t, act, st, disabled }) {
           {L.no && <button className="btn" disabled={disabled} onClick={() => act('doTask', { id: t.id, action: 'reject' }, 'Hecho')}>{L.no}</button>}
         </div>
       )}
-      {t.status === 'EN_CURSO' && <p className="muted small">Se cerrará sola al terminar el trabajo en la celda.</p>}
+      {t.status === 'EN_CURSO' && <p className="muted small">{t.type === 'MOVER' ? 'La carretilla está en ello: se cerrará al dejar la pila.' : t.type === 'OT_SEC' ? 'Se cerrará al terminar la reparación del secadero.' : 'Se cerrará sola al terminar el trabajo en la celda.'}</p>}
     </div>
   );
 }

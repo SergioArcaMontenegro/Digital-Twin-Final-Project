@@ -118,6 +118,16 @@ export const ZONES = {
     blocks: [-4.5, -1.5, 1.5, 4.5].map((x) => [x - 0.35, -2.25, x + 0.35, -1.6]),
     spots: {},
   },
+  SEC: {
+    name: 'Almacén de secos climatizado', short: 'Secos', color: '#7a9a3a', size: [11, 7], movable: true,
+    geo: { slots: [[-3.6, -2.2], [0, -2.2], [3.6, -2.2], [-3.6, -0.4], [0, -0.4], [3.6, -0.4]], roofY: 4.2 },
+    ports: {
+      in: { p: [0, 1.4], h: PI / 2, approach: 5 },
+      park: { p: [4.4, 2.6], h: PI, approach: 0 },
+    },
+    blocks: [[-5.5, -3.5, 5.5, 0.4]],
+    spots: { carretillero: [-4.4, 2.6] },
+  },
   CTRL: {
     name: 'Sala de control', short: 'Control', color: '#59626b', size: [9, 7], movable: true,
     geo: { floorY: 3.2 },
@@ -154,6 +164,7 @@ export const DEFAULT_PLACEMENTS = {
   ALM: { x: 36, z: 16, rot: 0 },
   DOCK: { x: 65, z: 16, rot: 0 },
   AGVB: { x: -4, z: 7.5, rot: 0 },
+  SEC: { x: -58, z: 2, rot: 0 },
   CTRL: { x: 8, z: 22, rot: 0 },
   MANT: { x: -14, z: 24, rot: 0 },
 };

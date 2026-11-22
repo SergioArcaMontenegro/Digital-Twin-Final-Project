@@ -4,10 +4,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import {
   SPECIES, SPECIES_IDS, PRODUCTS, PRODUCT_IDS, TONES, COSTS, CLIENTS, START_CASH, unitPrice,
-  BOARDS_PER_LOG, LINE_STATIONS, fmtEur,
+  BOARDS_PER_LOG, LINE_STATIONS, fmtEur, gradeOf,
 } from '../config.js';
 
-const CAT = { venta: 'Ventas', madera: 'Compra de madera', transporte: 'Transporte', salarios: 'Salarios', energia: 'Energía', mantenimiento: 'Mantenimiento', penalizacion: 'Penalizaciones', otros: 'Otros' };
+const CAT = { venta: 'Ventas', madera: 'Compra de madera', transporte: 'Transporte', salarios: 'Salarios', energia: 'Energía', mantenimiento: 'Mantenimiento', penalizacion: 'Penalizaciones', biomasa: 'Venta de biomasa', otros: 'Otros (riego del patio…)' };
 export const CATEGORIES = CAT;
 /** Stock mínimo (referencias en acabado natural) que se fabrica cuando no hay pedidos. */
 export const STOCK_TARGETS = [['silla', 'pino', 16], ['tablon', 'pino', 24], ['estanteria', 'pino', 9], ['mesa', 'pino', 6], ['silla', 'haya', 8], ['mesa', 'roble', 4]];
@@ -24,7 +24,7 @@ export class Economy {
     this.orders = s.orders || [];
     this.plan = s.plan || [];
     this.seq = s.seq || { order: 1040, po: 210, purchase: 300 };
-    this.acc = { salarios: 0, energia: 0 };
+    this.acc = { salarios: 0, energia: 0, otros: 0 };
     this.nextOrderAt = s.nextOrderAt ?? w.t + 600;
     this.nextHour = Math.ceil(w.t / 3600) * 3600;
     this.nextMarket = Math.ceil(w.t / 86400) * 86400;
@@ -74,7 +74,7 @@ export class Economy {
     for (const u of w.staff.crew()) wages += COSTS.wage[u.role] || 0;
     this.acc.salarios += (wages * h) / 3600;
     let energy = COSTS.energy.base + w.twin.energyPerHour();
-    if (w.logistics.kiln.stacks.some((s) => s.left > 0)) energy += COSTS.energy.kiln;
+    if (w.logistics.kiln.stacks.some((s) => s.left > 0) && !w.wood.kilnDown()) energy += COSTS.energy.kiln * (1 - w.wood.kilnBiomassShare());
     if (w.logistics.saw.state === 'CUT') energy += COSTS.energy.saw;
     if (!w.line.idle) energy += COSTS.energy.line;
     this.acc.energia += (energy * h) / 3600;
@@ -82,7 +82,8 @@ export class Economy {
       this.nextHour += 3600;
       if (this.acc.salarios > 0.5) this.book('salarios', -this.acc.salarios, `Salarios · ${w.staff.crew().length} personas en turno`);
       this.book('energia', -this.acc.energia, 'Energía eléctrica y térmica');
-      this.acc = { salarios: 0, energia: 0 };
+      if (this.acc.otros > 0.01) this.book('otros', -this.acc.otros, 'Riego del patio de troncos');
+      this.acc = { salarios: 0, energia: 0, otros: 0 };
       this.cashHist.push([t, Math.round(this.cash)]);
       if (this.cashHist.length > 600) this.cashHist.shift();
     }
@@ -282,11 +283,11 @@ export class Economy {
       if (po.status === 'CANCELADA' || po.started >= po.qty) continue;
       const b = PRODUCTS[po.product].boards;
       if (pad.species === po.species && pad.boards >= b) {
-        pad.boards -= b;
+        const wood = this.w.logistics.takeBoards(b);
         po.started++; po.status = 'EN_CURSO';
         const o = po.orderId && this.order(po.orderId);
         if (o && o.status === 'ACEPTADO') o.status = 'EN_PRODUCCION';
-        return { product: po.product, species: po.species, tone: po.tone, poId: po.id, orderId: po.orderId, route: po.route.slice() };
+        return { product: po.product, species: po.species, tone: po.tone, poId: po.id, orderId: po.orderId, route: po.route.slice(), q: +wood.q.toFixed(3), mc: +wood.mc.toFixed(1), lots: wood.lots, kiln: wood.kiln };
       }
     }
     return null;
@@ -307,9 +308,11 @@ export class Economy {
       const o = this.order(p.orderId);
       if (!o) continue;
       const late = t > o.due;
-      const amount = p.units * o.unitPrice * (late ? 1 - COSTS.latePenalty : 1);
+      const grade = p.items?.length ? p.items.reduce((a, i) => a + gradeOf(i.q ?? 1).factor, 0) / p.items.length : 1;
+      const amount = p.units * o.unitPrice * (late ? 1 - COSTS.latePenalty : 1) * grade;
+      if (grade < 1) this.w.wood.kpi.qualityLoss += p.units * o.unitPrice * (late ? 1 - COSTS.latePenalty : 1) * (1 - grade);
       o.shipped += p.units; o.revenue += amount; total += amount;
-      this.book('venta', amount, `${o.id} · ${o.client} · ${p.units} ${PRODUCTS[o.product].unit}${late ? ' (con retraso −25 %)' : ''}`);
+      this.book('venta', amount, `${o.id} · ${o.client} · ${p.units} ${PRODUCTS[o.product].unit}${late ? ' (con retraso −25 %)' : ''}${grade < 1 ? ` (madera de calidad inferior −${Math.round((1 - grade) * 100)} %)` : ''}`);
       if (o.shipped >= o.qty) { o.status = 'ENVIADO'; o.deliveredAt = t; o.late = late; }
     }
     return total;

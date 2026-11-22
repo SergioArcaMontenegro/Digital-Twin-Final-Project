@@ -10,15 +10,21 @@
 //   node server/index.mjs --dev      desarrollo (Vite en modo middleware, recarga en caliente)
 //
 // Variables: PORT (8080) · DATA_DIR (./data) · HOST (0.0.0.0)
+//            WEATHER=off (no real forecast) · LAT, LON, PLACE (forecast location)
+//            MQTT_URL (e.g. mqtt://127.0.0.1:1883) to publish the twin on fabrica/madera/#
 // ─────────────────────────────────────────────────────────────────────────────
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { WebSocketServer } from 'ws';
 import { World } from '../shared/sim/world.js';
 import { Hub } from '../shared/sim/hub.js';
+import { mqttMessages, PREFIX } from '../shared/sim/mqttTopics.js';
+import { MqttPublisher } from './mqtt.mjs';
+import { passportHtml } from './passport.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEV = process.argv.includes('--dev');
@@ -49,7 +55,48 @@ function save() {
   } catch (e) { console.warn(`[estado] no se pudo guardar: ${e.message}`); }
 }
 
-const hub = new Hub(loadWorld());
+// ── Heavy jobs (layout optimizer, forked futures) in a worker thread ───────
+const worker = new Worker(new URL('./jobs-worker.mjs', import.meta.url));
+const pending = new Map();
+let jobSeq = 0;
+worker.on('message', (m) => {
+  const p = pending.get(m.id);
+  if (!p) return;
+  if (m.progress !== undefined) return p.onProgress(m.progress);
+  pending.delete(m.id);
+  if (m.error) p.onError(m.error); else p.onDone(m.result);
+});
+worker.on('error', (e) => { for (const p of pending.values()) p.onError(e.message); pending.clear(); });
+worker.unref();
+const jobs = { run(job, onProgress, onDone, onError) { const id = ++jobSeq; pending.set(id, { onProgress, onDone, onError }); worker.postMessage({ id, job }); } };
+
+const hub = new Hub(loadWorld(), { jobs });
+
+// ── Real weather (Open-Meteo, no key) ──────────────────────────────────────
+const LAT = +(process.env.LAT || 42.88), LON = +(process.env.LON || -8.54), PLACE = process.env.PLACE || 'Santiago de Compostela';
+async function fetchWeather() {
+  if (process.env.WEATHER === 'off') return;
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&hourly=temperature_2m,relative_humidity_2m,precipitation&forecast_days=3&timezone=Europe%2FMadrid`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const H = (await r.json()).hourly;
+    const hours = H.time.map((time, i) => ({ time, t: H.temperature_2m[i], rh: H.relative_humidity_2m[i], rain: H.precipitation[i] ?? 0 })).filter((h) => h.t !== null && h.rh !== null);
+    hub.setForecast({ place: PLACE, lat: LAT, lon: LON, fetchedAt: new Date().toISOString(), hours });
+    console.log(`[clima] previsión real de Open-Meteo para ${PLACE}: ${hours.length} h`);
+  } catch (e) { console.warn(`[clima] sin previsión real (${e.message}); se usa el clima sintético`); }
+}
+fetchWeather();
+setInterval(fetchWeather, 3_600_000).unref();
+
+// ── MQTT (optional) ────────────────────────────────────────────────────────
+let mqtt = null;
+if (process.env.MQTT_URL) {
+  mqtt = new MqttPublisher({ url: process.env.MQTT_URL, clientId: 'gemelo-madera', will: { topic: `${PREFIX}/estado`, payload: 'offline', retain: true } });
+  mqtt.connect().then((ok) => ok && console.log(`[mqtt] publicando en ${process.env.MQTT_URL} (${PREFIX}/#)`));
+  setInterval(() => { if (mqtt.connected) for (const m of mqttMessages(hub.world)) mqtt.publish(m.topic, m.payload, { retain: true }); }, 2000);
+}
+const lanIps = () => Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
 
 // ── HTTP: estáticos (producción) o Vite (desarrollo) ───────────────────────
 const MIME = {
@@ -64,6 +111,14 @@ function serveStatic(req, res) {
   let p = decodeURIComponent(url.pathname);
   if (p === '/salud' || p === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, t: hub.world.t, clientes: hub.conns.size })); }
   if (p === '/api/estado') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(hub.world.state())); }
+  if (p === '/api/red') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ips: lanIps(), port: PORT })); }
+  const pp = p.match(/^\/(api\/)?pasaporte\/([A-Za-z0-9-]{1,20})$/);
+  if (pp) {
+    const data = hub.world.wood.passport(pp[2]);
+    if (pp[1]) { res.writeHead(data ? 200 : 404, { 'content-type': 'application/json' }); return res.end(JSON.stringify(data)); }
+    res.writeHead(data ? 200 : 404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+    return res.end(passportHtml(data));
+  }
   let file = path.join(DIST, p);
   if (!file.startsWith(DIST)) { res.writeHead(403); return res.end(); }
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
@@ -91,7 +146,7 @@ if (DEV) {
   const vite = await createServer({ root: ROOT, server: { middlewareMode: true, ws: { server } }, appType: 'mpa' });
   handler = (req, res) => {
     const u = new URL(req.url, 'http://x');
-    if (u.pathname === '/salud' || u.pathname === '/api/estado') return serveStatic(req, res);
+    if (u.pathname === '/salud' || u.pathname.startsWith('/api/') || u.pathname.startsWith('/pasaporte/')) return serveStatic(req, res);
     // /admin y /app sin barra final → con barra (Vite sirve admin/index.html)
     if (APPS.includes(u.pathname.slice(1))) { res.writeHead(301, { location: `${u.pathname}/` }); return res.end(); }
     vite.middlewares(req, res, () => { res.writeHead(404); res.end('No encontrado'); });
@@ -129,10 +184,10 @@ setInterval(() => {
 }, 50);
 setInterval(save, 30_000);
 
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { save(); console.log('\n[estado] guardado · hasta luego'); process.exit(0); });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { save(); await mqtt?.close(); console.log('\n[estado] guardado · hasta luego'); process.exit(0); });
 
 server.listen(PORT, HOST, () => {
-  const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
+  const ips = lanIps();
   console.log(`\nGemelo digital · planta de madera ${DEV ? '(desarrollo)' : ''}`);
   console.log(`  Visor 3D         http://localhost:${PORT}/`);
   console.log(`  Administración   http://localhost:${PORT}/admin/   (usuario de gerencia: digitaltwins)`);

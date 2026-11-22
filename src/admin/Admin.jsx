@@ -15,13 +15,16 @@ import { slotName } from '../../shared/sim/logistics.js';
 import {
   useToast, useAct, Toast, LoginForm, Bar, Chip, productLabel, ORDER_TONE, ORDER_NAME, LineChart, Empty, ConnBadge,
 } from '../ui/common.jsx';
+import { Madera, Mejoras, Escenarios, Trazabilidad, Pregunta } from './WoodTabs.jsx';
 import '../ui/apps.css';
 
 const api = connect({ want: ['state'], app: 'admin' });
 
 const TABS = [
   ['resumen', 'Resumen', '◧'], ['pedidos', 'Pedidos', '✉'], ['plan', 'Producción', '⚙'], ['compras', 'Compras y stock', '🪵'],
-  ['plantilla', 'Plantilla', '👷'], ['robots', 'Robots y gemelo', '🦾'], ['sim', 'Simulación', '⏱'], ['registro', 'Registro', '☰'],
+  ['plantilla', 'Plantilla', '👷'], ['robots', 'Robots y gemelo', '🦾'], ['madera', 'Madera y humedad', '💧'], ['mejoras', 'Mejoras de distribución', '⇄'],
+  ['escenarios', 'Crisis y máquina del tiempo', '⏳'], ['trazabilidad', 'Trazabilidad', '▦'], ['pregunta', 'Pregúntale a la planta', '?'],
+  ['sim', 'Simulación', '⏱'], ['registro', 'Registro', '☰'],
 ];
 
 export default function Admin() {
@@ -47,6 +50,8 @@ export default function Admin() {
             {id === 'pedidos' && pending > 0 && <em className="badge">{pending}</em>}
             {id === 'resumen' && alerts > 0 && <em className="badge err">{alerts}</em>}
             {id === 'robots' && st.recommendation?.status === 'PENDIENTE' && <em className="badge">1</em>}
+            {id === 'escenarios' && st.wood?.crisis && <em className="badge err">!</em>}
+            {id === 'madera' && st.wood?.lots.some((l) => l.life !== null && l.life < 6) && <em className="badge">!</em>}
           </button>
         ))}
         <div className="side-foot">
@@ -70,6 +75,11 @@ export default function Admin() {
           {tab === 'compras' && <Compras st={st} act={act} />}
           {tab === 'plantilla' && <Plantilla st={st} act={act} />}
           {tab === 'robots' && <Robots st={st} act={act} />}
+          {tab === 'madera' && <Madera st={st} act={act} />}
+          {tab === 'mejoras' && <Mejoras st={st} act={act} />}
+          {tab === 'escenarios' && <Escenarios st={st} act={act} />}
+          {tab === 'trazabilidad' && <Trazabilidad st={st} />}
+          {tab === 'pregunta' && <Pregunta st={st} />}
           {tab === 'sim' && <Sim st={st} act={act} toast={toast} />}
           {tab === 'registro' && <Registro st={st} act={act} />}
         </div>

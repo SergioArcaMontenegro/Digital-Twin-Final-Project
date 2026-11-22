@@ -75,12 +75,12 @@ export function connect({ want, app }) {
 
   // ── Modo local: la simulación corre en el navegador ─────────────────────
   async function startLocal() {
-    const [{ World }, { Hub }] = await Promise.all([import('../../shared/sim/world.js'), import('../../shared/sim/hub.js')]);
+    const [{ World }, { Hub }, { localJobRunner }] = await Promise.all([import('../../shared/sim/world.js'), import('../../shared/sim/hub.js'), import('../../shared/sim/jobs.js')]);
     let saved = null;
     try { saved = JSON.parse(LS.get(LOCAL_KEY) || 'null'); } catch { saved = null; }
     let world;
     try { world = new World(saved); } catch { world = new World(); }
-    const hub = new Hub(world);
+    const hub = new Hub(world, { jobs: localJobRunner() });
     const conn = hub.connect((m) => onMessage(structuredClone(m)));
     transport = { send: (m) => queueMicrotask(() => hub.handle(conn, m)) };
     useNet.setState({ mode: 'local', status: 'conectado' });

@@ -8,6 +8,7 @@ import { live } from '../../net/client.js';
 import { tickAlpha, lerp, lerpAngle } from '../clock.js';
 import { useUI } from '../ui.js';
 import { useStack, PalletBlock } from './Machines.jsx';
+import { Forklift } from './WoodScene.jsx';
 
 const BEACON = { MOVING: '#39d353', WAIT: '#ffb020', ACTION: '#2f8cff', IDLE: '#7fdcff' };
 const agvNow = (i) => live.tick?.logistics?.agvs?.[i];
@@ -124,7 +125,7 @@ function Agv({ index, id, type }) {
 
 export function Agvs() {
   const list = useMemo(() => [['AGV-A', 'lift'], ['AGV-B', 'lift'], ['AGV-C', 'fork'], ['AGV-D', 'fork']], []);
-  return list.map(([id, type], i) => <Agv key={id} index={i} id={id} type={type} />);
+  return [...list.map(([id, type], i) => <Agv key={id} index={i} id={id} type={type} />), <Forklift key="CAR-1" index={4} id="CAR-1" />];
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

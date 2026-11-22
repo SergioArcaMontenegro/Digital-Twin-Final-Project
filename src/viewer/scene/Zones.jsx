@@ -12,6 +12,10 @@ import { useUI } from '../ui.js';
 import { ZoneFloor, Fence, HangingSign, FloorLabel, steel } from './common.jsx';
 import { RobotArm, RobotCabinet } from './RobotArm.jsx';
 import { SawZone, KilnZone, PlanerZone, PalletizerZone, WarehouseZone, DockZone } from './Machines.jsx';
+import { DryStoreZone, YardWater, KilnAlarm } from './WoodScene.jsx';
+
+const SawZoneWood = () => <><SawZone /><YardWater /></>;
+const KilnZoneWood = () => <><KilnZone /><KilnAlarm /></>;
 
 // ── Equipos de las celdas ────────────────────────────────────────────────────
 function CncEquipment() {
@@ -245,8 +249,8 @@ function Workshop() {
 
 // ── Carcasa de cada zona ─────────────────────────────────────────────────────
 const CONTENT = {
-  ASE: SawZone, KILN: KilnZone, CEP: PlanerZone, PAL: PalletizerZone, ALM: WarehouseZone, DOCK: DockZone,
-  AGVB: AgvBase, CTRL: ControlRoom, MANT: Workshop,
+  ASE: SawZoneWood, KILN: KilnZoneWood, CEP: PlanerZone, PAL: PalletizerZone, ALM: WarehouseZone, DOCK: DockZone,
+  AGVB: AgvBase, CTRL: ControlRoom, MANT: Workshop, SEC: DryStoreZone,
 };
 const FENCE = {
   CNC: { gaps: [['w', -1.3, 1.3], ['e', -1.3, 1.3], ['n', -6.8, -4.6]], tint: '#d0743a' },

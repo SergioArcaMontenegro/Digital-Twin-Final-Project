@@ -5,6 +5,7 @@ import { fmtClock, fmtEur, fmtDur, SIM_SPEEDS, SHIFTS, ROLES, PRODUCTS, SPECIES,
 import { T_ALARM } from '../../../shared/sim/twin.js';
 import { useNet, live } from '../../net/client.js';
 import { useUI } from '../ui.js';
+import { CrisisBanner, AirChip, AskBubble } from './WoodHud.jsx';
 
 const EV_CLASS = { err: 'err', warn: 'warn', ok: 'ok', twin: 'info', plc: 'info', info: '' };
 
@@ -62,6 +63,7 @@ function TopBar({ api, toast }) {
         <div className="kpi"><span>Uds. turno</span><b>{hud.shiftUnits ?? 0}</b></div>
         <div className="kpi"><span>Pedidos</span><b>{hud.openOrders ?? 0}{hud.offers ? <small className="warn"> +{hud.offers}</small> : null}</b></div>
         <div className="kpi"><span>Línea</span><b className={tk?.line?.blocked ? 'warn' : 'ok'} title={tk?.line?.blocked}>{tk?.line?.blocked ? 'Parada' : 'En marcha'}</b></div>
+        <AirChip />
       </div>
       {isAdmin && (
         <div className="group">
@@ -354,6 +356,8 @@ export function Hud({ api, usePlant }) {
       {!edit && <LeftPanel plant={plant} />}
       {edit ? <EditPanel api={api} usePlant={usePlant} toast={toast} /> : <RightPanel api={api} toast={toast} />}
       {!edit && <Ticker />}
+      {!edit && <CrisisBanner />}
+      {!edit && <AskBubble />}
       {msg && <div className="toast panel">{msg}</div>}
       {edit && <div className="edit-banner panel">MODO EDICIÓN · los cambios no se aplican hasta pulsar «Aplicar»</div>}
     </div>

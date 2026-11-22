@@ -23,7 +23,7 @@ export function hashPin(pin, salt = 'madera') {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
-const DEFAULT_ZONE = { gerente: 'CTRL', jefe: 'CTRL', comercial: 'CTRL', aserrador: 'ASE', cepillador: 'CEP', mecanizado: 'CNC', montaje: 'ENS', logistica: 'PAL', mantenimiento: 'MANT' };
+const DEFAULT_ZONE = { gerente: 'CTRL', jefe: 'CTRL', comercial: 'CTRL', aserrador: 'ASE', cepillador: 'CEP', mecanizado: 'CNC', montaje: 'ENS', logistica: 'PAL', mantenimiento: 'MANT', carretillero: 'SEC' };
 const CREW = {
   M: [['Marta Iglesias', 'jefe'], ['Carlos Ruiz', 'aserrador'], ['Lucía Gómez', 'cepillador'], ['Andrés Molina', 'mecanizado'], ['Elena Navarro', 'montaje'], ['David Ortega', 'logistica'], ['Pablo Serrano', 'mantenimiento']],
   T: [['Javier Castro', 'jefe'], ['Rosa Medina', 'aserrador'], ['Iván Prieto', 'cepillador'], ['Nuria Campos', 'mecanizado'], ['Óscar Vidal', 'montaje'], ['Sara León', 'logistica'], ['Raúl Herrera', 'mantenimiento']],
@@ -45,7 +45,7 @@ export function defaultUsers() {
   return [{ id: 'u0', name: 'Gerencia', username: ADMIN_USER, pin: hashPin(ADMIN_PASS), role: 'gerente', shift: 'D', zone: 'CTRL', active: true }];
 }
 
-const AUTO_DELAY = { APROBAR: 8, OT_PREV: 6, OT_CORR: 4, RECEPCION: 5, EXPEDICION: 5, OFERTA: 12 };
+const AUTO_DELAY = { APROBAR: 8, OT_PREV: 6, OT_CORR: 4, RECEPCION: 5, EXPEDICION: 5, OFERTA: 12, MOVER: 3, INSPECCION: 6, OT_SEC: 5, RIEGO: 4 };
 export const DOOR = [0, 29.0];
 
 const validPass = (p) => typeof p === 'string' ? p.length >= 4 && p.length <= 32 : false;
@@ -59,7 +59,7 @@ export class Staff {
     const boss = this.users.find((u) => u.role === 'gerente');
     if (!boss) this.users.unshift(defaultUsers()[0]);
     else if (boss.username === 'admin') Object.assign(boss, { username: ADMIN_USER, pin: hashPin(ADMIN_PASS) });
-    this.tasks = (s.tasks || []).filter((t) => t.status === 'HECHA' || ['OFERTA', 'APROBAR', 'OT_PREV', 'OT_CORR'].includes(t.type))
+    this.tasks = (s.tasks || []).filter((t) => t.status === 'HECHA' || ['OFERTA', 'APROBAR', 'OT_PREV', 'OT_CORR', 'OT_SEC', 'INSPECCION'].includes(t.type))
       .map((t) => (t.status === 'EN_CURSO' ? { ...t, status: 'PENDIENTE', by: undefined } : t)).slice(-80);
     this.incidents = s.incidents || [];
     this.stats = s.stats || {};          // userId → { shiftKey: unidades }
@@ -152,6 +152,14 @@ export class Staff {
         const r = action === 'reject' ? w.eco.rejectOrder(t.ref.split(':')[1], u.name) : w.eco.acceptOrder(t.ref.split(':')[1], u.name);
         ok = r.ok; break;
       }
+      case 'MOVER':
+        if (t.status === 'PENDIENTE') { ok = w.logistics.startForkJob(t, u); if (ok) { t.status = 'EN_CURSO'; t.by = u.id; t.startedAt = w.t; } }
+        break;
+      case 'RIEGO': ok = w.wood.applySprinklerTask(t, u, action !== 'reject'); break;
+      case 'INSPECCION': ok = w.wood.inspectLot(t, u); break;
+      case 'OT_SEC':
+        if (t.status === 'PENDIENTE') { ok = w.wood.startKilnRepair(t, u); if (ok) { t.status = 'EN_CURSO'; t.by = u.id; t.startedAt = w.t; } }
+        break;
       default: break;
     }
     if (ok && !t.doneBy) t.doneBy = u.name;
