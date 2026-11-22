@@ -16,18 +16,35 @@
 //                   { type: 'event', e }     registro en directo
 // ─────────────────────────────────────────────────────────────────────────────
 import { World } from './world.js';
+import { fmtClock } from '../config.js';
 
 const TICK_DT = 0.1, STATE_DT = 1, SCENE_DT = 1;
 const rid = () => Array.from({ length: 24 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
 
 export class Hub {
-  constructor(world = new World(), { onSave } = {}) {
+  constructor(world = new World(), { onSave, jobs = null } = {}) {
     this.world = world;
+    this.jobs = jobs;
+    this.forecast = null;
+    world.jobs = jobs;
     this.conns = new Set();
     this.sessions = new Map();          // token → userId
     this.onSave = onSave;
     this.acc = { tick: 0, state: 0, scene: 0 };
     this.bindEvents();
+  }
+
+  /** Make `world` the live plant (after a reset or a rewind). */
+  adopt(world) {
+    this.world = world;
+    world.jobs = this.jobs;
+    if (this.forecast) world.wood.climate.setForecast(this.forecast);
+    this.bindEvents();
+  }
+
+  setForecast(f) {
+    this.forecast = f;
+    this.world.wood.climate.setForecast(f);
   }
 
   bindEvents() {
@@ -89,6 +106,16 @@ export class Hub {
         if (!u) return reply({ ok: false, error: 'Inicia sesión para hacer esto' });
         let r;
         try { r = W.action(u, msg.action, msg.payload || {}); } catch (err) { r = { ok: false, error: `Error interno: ${err.message}` }; }
+        if (r?.ok && r.replace) {
+          const nw = new World(r.replace);
+          nw.staff.users = W.staff.users;
+          nw.history = r.history;
+          this.adopt(nw);
+          nw.log('warn', `Máquina del tiempo: ${r.by} devuelve la planta a ${fmtClock(nw.t)}`);
+          reply({ ok: true });
+          this.push();
+          return;
+        }
         reply(r || { ok: false });
         if (r?.ok) this.push();                 // que todos vean el cambio al momento
         return;
@@ -98,9 +125,9 @@ export class Hub {
         const u = this.userOf(conn);
         if (!u || u.role !== 'gerente') return reply({ ok: false, error: 'Solo gerencia' });
         const users = W.staff.users;
-        this.world = new World();
-        this.world.staff.users = users;     // se conserva la plantilla
-        this.bindEvents();
+        const nw = new World();
+        nw.staff.users = users;             // se conserva la plantilla
+        this.adopt(nw);
         reply({ ok: true });
         this.push();
         return;

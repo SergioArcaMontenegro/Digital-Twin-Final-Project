@@ -124,3 +124,37 @@ Criterios de aceptación comprobados con `npm test` y `tests/twin-week-test.mjs`
 2. Distribuciones aleatorias válidas siguen produciendo y ningún AGV queda atascado.
 3. La caja cuadra con el libro de movimientos.
 4. Las tres apps comparten el estado del servidor por WebSocket.
+
+## 10. Versión 3 · la madera está viva
+
+Encargo: centrar el gemelo en lo que hace distinta a una planta de madera (inspirada en la visita
+a FINSA): la madera pierde propiedades si se queda quieta, así que tiene que estar siempre en
+movimiento; AGV y carretillas con una PDA para el carretillero; mover módulos y que el flujo se
+rehaga; que el gemelo sugiera mejoras; y algo más avanzado que una línea de brazos.
+
+| Pieza | Qué hace |
+|---|---|
+| Lotes de madera | Origen (parcela, coordenadas, certificado), humedad, calidad y vida restante por lote, pila y unidad |
+| Clima | Previsión real de Open-Meteo (o sintética) → humedad de equilibrio de la madera en patio, cubierta, nave y almacén de secos |
+| FEFO | Se sierra y se mueve primero lo que caduca antes; «serrar para proteger» los lotes a punto de caducar |
+| Riego del patio | El gemelo propone regar con calor y apagar con lluvia; tarea del aserrador |
+| Almacén de secos y carretilla | Rescate de pilas secas sin pedidos que recuperan humedad (PDA del carretillero, carretilla `CAR-1`); el AGV-B las recoge cuando vuelven a hacer falta |
+| Tráfico mixto | Campo de seguridad de los AGV ante la carretilla, aviso en la PDA, registro de casi-choques |
+| Calidad en euros | Unidades A / B / C según la madera consumida; descuento en la venta |
+| Trazabilidad | Pasaporte por palé (`/pasaporte/PL-…`) con QR |
+| Biomasa | Corteza y serrín → silo → caldera del secadero; venta del excedente |
+| Optimizador | Recocido simulado sobre la distribución con rutas A* reales; propuestas aplicables |
+| Crisis | Humedad, calor, avería del secadero, pedido urgente, plaga en un camión |
+| Máquina del tiempo | Foto horaria de la planta (volver atrás) y hasta 3 futuros bifurcados en un hilo aparte |
+| Pregúntale a la planta | Preguntas en español respondidas con el estado del gemelo; solo lectura, sin IA externa |
+| MQTT + Node-RED | Publicación en `fabrica/madera/#` y panel con las reglas de frescura de la S12 |
+
+Criterios de aceptación de la versión 3 (comprobados con `npm test`):
+
+5. Con el gemelo de la madera, una ola de humedad no degrada más madera ni cuesta más en calidad
+   que sin él, y la producción no cae más de un 5 % (`tests/wood-week-test.mjs`, varias semillas).
+6. El optimizador solo propone distribuciones válidas y mejores que la actual (`tests/jobs-test.mjs`).
+7. Dos bifurcaciones desde la misma foto dan el mismo resultado y una foto rehace la planta
+   (`tests/jobs-test.mjs`).
+8. El QR se decodifica con un lector independiente (`tests/qr-test.mjs`).
+9. La caja sigue cuadrando con el libro de movimientos con riego, biomasa y descuentos por calidad.

@@ -376,7 +376,7 @@ export function KilnZone() {
       g.userData.b.material = sMat(s.species, s.left > 0 ? 'green' : 'dry');
       g.userData.b.scale.y = 0.13 * Math.max(1, Math.round(s.boards / BOARDS_PER_LOG));
       g.userData.b.position.y = 0.45 + g.userData.b.scale.y / 2;
-      g.userData.tag.material.color.set(s.left > 0 ? '#ffb020' : '#3ddc84');
+      g.userData.tag.material.color.set(s.left > 0 ? '#2f8cff' : (s.q ?? 1) < 0.7 ? '#ff5a4a' : (s.q ?? 1) < 0.85 ? '#ffb020' : '#3ddc84');
     });
     if (clock.elapsedTime - panel.last > 1) {
       panel.last = clock.elapsedTime;
@@ -385,7 +385,9 @@ export function KilnZone() {
       c.fillStyle = '#39c0ff'; c.font = '700 34px Segoe UI, Arial'; c.fillText('SECADERO', 20, 46);
       c.fillStyle = '#e8eef3'; c.font = '600 26px Segoe UI, Arial';
       const drying = k.stacks.filter((s) => s.left > 0);
-      c.fillText(`T 72 °C · HR ${(42 + 6 * Math.sin(clock.elapsedTime / 20)).toFixed(0)} %`, 20, 96);
+      const mcAvg = drying.length ? drying.reduce((a, s) => a + (s.mc ?? 40), 0) / drying.length : null;
+      if (k.down) { c.fillStyle = '#ff5a4a'; c.fillText('AVERIADO · NO SECA', 20, 96); c.fillStyle = '#e8eef3'; }
+      else c.fillText(`T 72 °C · madera ${mcAvg !== null ? `${mcAvg.toFixed(0)} %` : '—'} de humedad`, 20, 96);
       c.fillText(`Secando: ${drying.length} pilas`, 20, 140);
       c.fillStyle = '#3ddc84'; c.fillText(`Secas: ${k.stacks.length - drying.length}`, 20, 184);
       if (drying.length) { c.fillStyle = '#9fb6c8'; c.fillText(`Próxima en ${Math.ceil(Math.min(...drying.map((s) => s.left)) / 60)} min`, 20, 228); }

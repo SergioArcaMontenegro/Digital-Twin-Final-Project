@@ -19,6 +19,22 @@ export const SPECIES = {
 };
 export const SPECIES_IDS = Object.keys(SPECIES);
 
+// Wood behaviour per species (time constants compressed for the simulation, see README):
+// mc0 green log moisture (% dry basis) · stain quality loss per hour in the yard at 18 °C and
+// saturated air · kilnSafe minimum share of the kiln programme before the wood checks ·
+// density kg/m³ at 12 %.
+export const WOOD = {
+  pino:  { mc0: 110, stain: 0.012, kilnSafe: 0.6, density: 510 },
+  haya:  { mc0: 80,  stain: 0.009, kilnSafe: 0.8, density: 710 },
+  roble: { mc0: 75,  stain: 0.005, kilnSafe: 1.0, density: 720 },
+  nogal: { mc0: 70,  stain: 0.006, kilnSafe: 0.9, density: 640 },
+};
+export const MC_TARGET = 10;          // % after the kiln
+export const Q_EXPIRED = 0.7;         // below this the wood is downgraded
+export const BOARD_M3 = 0.009;        // one board ≈ 2 m × 0.15 m × 0.03 m
+export const GRADES = [{ id: 'A', min: 0.85, factor: 1 }, { id: 'B', min: Q_EXPIRED, factor: 0.85 }, { id: 'C', min: 0, factor: 0.6 }];
+export const gradeOf = (q) => GRADES.find((g) => q >= g.min);
+
 export const BOARDS_PER_LOG = 6;         // una capa de tablas por tronco
 export const LAYERS_PER_STACK = 6;       // una pila = 6 capas = 36 tablas
 export const BOARDS_PER_STACK = BOARDS_PER_LOG * LAYERS_PER_STACK;
@@ -65,6 +81,9 @@ export const PRODUCTS = {
 export const PRODUCT_IDS = Object.keys(PRODUCTS);
 export const CEP_TIME = 28;          // s por unidad en la cepilladora
 
+/** Unit name for n units ("1 silla", "3 sillas"). */
+export const unitName = (product, n) => (n === 1 ? PRODUCTS[product].unit.replace(/s$/, '') : PRODUCTS[product].unit);
+
 /** Precio de venta de referencia de una unidad. */
 export const unitPrice = (product, species) => Math.round(PRODUCTS[product].price * SPECIES[species].factor * 100) / 100;
 
@@ -79,6 +98,7 @@ export const ROLES = {
   montaje:       { name: 'Operador de montaje y acabado', short: 'Montaje', color: '#4f86c6' },
   logistica:     { name: 'Operario de logística', short: 'Logística', color: '#f2b705' },
   mantenimiento: { name: 'Técnico de mantenimiento', short: 'Mantenimiento', color: '#3aa394' },
+  carretillero:  { name: 'Carretillero', short: 'Carretillas', color: '#d9480f' },
 };
 
 export const SHIFTS = {
@@ -113,15 +133,19 @@ export const POSTS = [
   { id: 'MEC', name: 'Mecanizado (CNC + lijado)', role: 'mecanizado', zones: ['CNC', 'LIJ'], stops: 'celdas CNC y LIJ' },
   { id: 'MON', name: 'Montaje y acabado', role: 'montaje', zones: ['ENS', 'BAR'], stops: 'celdas ENS y BAR' },
   { id: 'LOG', name: 'Logística', role: 'logistica', zones: ['PAL', 'ALM', 'DOCK', 'AGVB'], stops: 'expedición de camiones' },
+  { id: 'CAR', name: 'Carretilla de secos', role: 'carretillero', zones: ['SEC', 'KILN'], stops: 'carretilla del almacén de secos' },
 ];
 
 // ── Costes ───────────────────────────────────────────────────────────────────
 export const COSTS = {
-  wage: { gerente: 0, jefe: 28, comercial: 24, aserrador: 21, cepillador: 21, mecanizado: 23, montaje: 23, logistica: 20, mantenimiento: 26 },
+  wage: { gerente: 0, jefe: 28, comercial: 24, aserrador: 21, cepillador: 21, mecanizado: 23, montaje: 23, logistica: 20, mantenimiento: 26, carretillero: 21 },
   energy: { robot: 1.1, kiln: 16, saw: 7, line: 4, base: 6 },     // €/h (robot a ciclo 100 % y velocidad 100 %)
   maintPrev: 160,
   maintCorr: 2400,
   logTransport: 160,
+  sprinkler: 3.5,          // €/h per yard pile (water and pump)
+  biomassSale: 38,         // €/t of surplus chips and bark
+  drystore: 2.2,           // €/h to keep the dry store conditioned
   latePenalty: 0.25,
 };
 

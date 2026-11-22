@@ -9,6 +9,24 @@ services:
       - planta:/data         # estado de la simulación (sobrevive a reinicios)
     restart: unless-stopped
     stop_grace_period: 10s   # da tiempo a guardar el estado al parar
+    environment:
+      MQTT_URL: ${MQTT_URL:-}          # mqtt://mosquitto:1883 con el perfil mqtt
+      WEATHER: ${WEATHER:-on}          # off: clima sintético, sin pedir la previsión
+
+  # Perfil opcional «mqtt»: MQTT_URL=mqtt://mosquitto:1883 docker compose --profile mqtt up --build
+  mosquitto:
+    image: eclipse-mosquitto:2
+    profiles: ["mqtt"]
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    ports:
+      - "127.0.0.1:1883:1883"
+  nodered:
+    build: ./nodered
+    profiles: ["mqtt"]
+    depends_on: [mosquitto]
+    ports:
+      - "127.0.0.1:1880:1880"   # panel en http://localhost:1880/ui
 
 volumes:
   planta:

@@ -138,3 +138,17 @@ select { padding: 6px 8px; }
   .grid { grid-template-columns: 1fr; }
   .tbl { display: block; overflow-x: auto; }
 }
+
+/* wood twin tabs */
+.crisis-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.qr { background: #fff; border-radius: 10px; padding: 8px; width: fit-content; }
+.qr svg { display: block; width: 220px; height: 220px; }
+.tbl tr.sel td { background: rgba(57, 192, 255, .08); }
+.chat { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; max-height: 55vh; overflow: auto; }
+.ask-q { align-self: flex-end; margin: 0 0 4px auto; background: var(--pri); color: #fff; padding: 8px 12px; border-radius: 12px 12px 2px 12px; width: fit-content; max-width: 80%; }
+.ask-a { background: var(--panel2); border: 1px solid var(--line); padding: 8px 12px; border-radius: 12px 12px 12px 2px; max-width: 90%; }
+.ask-a p { margin: 3px 0; }
+input.grow { flex: 1; min-width: 0; }
+.pda-alert { background: #5a1f1b; border: 1px solid #c0392b; color: #fff; border-radius: 12px; padding: 12px; font-weight: 700; margin-bottom: 10px; animation: pulse 1s infinite alternate; }
+@keyframes pulse { from { opacity: 1; } to { opacity: .65; } }
+.life { font-variant-numeric: tabular-nums; }

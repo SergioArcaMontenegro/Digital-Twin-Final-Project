@@ -19,6 +19,7 @@ import { Staff, hashPin } from './staff.js';
 import { Twin } from './twin.js';
 import { Logistics } from './logistics.js';
 import { Economy } from './economy.js';
+import { Wood } from './wood.js';
 
 export const DEFAULT_SETTINGS = {
   pace: 60,               // takt mínimo de la línea (s)
@@ -30,6 +31,7 @@ export const DEFAULT_SETTINGS = {
   autoStock: true,        // fabricar para stock mínimo si no hay pedidos
   kilnTime: 3600,         // s de secado por pila
   cepTime: CEP_TIME,      // s por unidad en la cepilladora
+  fefo: true,             // wood twin: FEFO, sprinkler and dry-store proposals
 };
 
 const POST_OF_STATION = { CEP: 'CEP', CNC: 'MEC', LIJ: 'MEC', ENS: 'MON', BAR: 'MON', PAL: 'LOG' };
@@ -212,6 +214,8 @@ const PERM = {
   approveRec: ['gerente', 'jefe'], rejectRec: ['gerente', 'jefe'],
   resolveIncident: ['gerente', 'jefe', 'mantenimiento'],
   doTask: '*', report: '*', changePin: '*',
+  setSprinkler: ['gerente', 'jefe', 'aserrador'], crisis: ['gerente', 'jefe'], endCrisis: ['gerente', 'jefe'],
+  optimizeLayout: ['gerente'], rewind: ['gerente'], forkFuture: ['gerente', 'jefe'],
 };
 
 export class World {
@@ -236,7 +240,12 @@ export class World {
     this.staff = new Staff(this, s.staff);
     this.twin = new Twin(this, s.twin);
     this.logistics = new Logistics(this, s.logistics);
+    this.wood = new Wood(this, s.wood);
     this.eco = new Economy(this, s.eco);
+    this.jobs = null;
+    this.history = [];
+    this.suggestions = s.suggestions || null;
+    this.forks = null;
     this.line = new Line(this, s.line);
     this.acc = 0;
     this.lastHour = Math.floor(this.t / 3600);
@@ -295,6 +304,7 @@ export class World {
     this.t += h;
     this.line.step(h);
     this.logistics.step(h);
+    this.wood.step(h);
     this.acc += h;
     if (this.acc >= 1) {
       const a = this.acc; this.acc = 0;
@@ -307,6 +317,7 @@ export class World {
     const hr = Math.floor(this.t / 3600);
     if (hr !== this.lastHour) {
       this.lastHour = hr;
+      this.recordHistory();
       const hh = hr % 24;
       if (hh === 6 || hh === 14 || hh === 22) {
         const sh = currentShift(this.t);
@@ -412,6 +423,39 @@ export class World {
         this.log('ok', `${user.name} resuelve la incidencia ${inc.id}`);
         return { ok: true };
       }
+      case 'setSprinkler': return this.wood.setSprinkler(p.species, p.on, user.name);
+      case 'crisis': return this.wood.startCrisis(p.type, user.name);
+      case 'endCrisis': if (!this.wood.crisis) return { ok: false, error: 'No hay ninguna crisis en curso' }; this.wood.endCrisis(true); return { ok: true };
+      case 'optimizeLayout': {
+        if (!this.jobs) return { ok: false, error: 'El optimizador necesita el servidor' };
+        if (this.suggestions?.status === 'CALCULANDO') return { ok: false, error: 'Ya se está calculando' };
+        this.suggestions = { status: 'CALCULANDO', progress: 0, at: this.t, by: user.name, base: this.placements, items: [] };
+        this.jobs.run({ type: 'optimize', placements: this.placements, iterations: Math.max(100, Math.min(1500, p.iterations || 600)) },
+          (prog) => { if (this.suggestions) this.suggestions.progress = prog; },
+          (res) => { this.suggestions = { ...this.suggestions, status: 'LISTO', progress: 1, ...res }; this.log('ok', `Gemelo: ${res.items.length} distribuciones alternativas propuestas`); },
+          (err) => { this.suggestions = { ...this.suggestions, status: 'ERROR', error: String(err) }; });
+        this.log('info', `${user.name} pide al gemelo distribuciones alternativas`);
+        return { ok: true };
+      }
+      case 'forkFuture': {
+        if (!this.jobs) return { ok: false, error: 'La máquina del tiempo necesita el servidor' };
+        if (this.forks?.status === 'CALCULANDO') return { ok: false, error: 'Ya hay una bifurcación en curso' };
+        const hours = [12, 24, 48].includes(p.hours) ? p.hours : 24;
+        const scenarios = (p.scenarios || []).slice(0, 3).map((sc, i) => ({ id: i, name: String(sc.name || `Escenario ${i + 1}`).slice(0, 60), changes: sc.changes || {} }));
+        if (!scenarios.length) return { ok: false, error: 'Faltan escenarios' };
+        this.forks = { status: 'CALCULANDO', progress: 0, at: this.t, hours, by: user.name, scenarios: scenarios.map(({ id, name, changes }) => ({ id, name, changes })) };
+        this.jobs.run({ type: 'fork', snapshot: this.serialize(), scenarios, hours },
+          (prog) => { if (this.forks) this.forks.progress = prog; },
+          (res) => { this.forks = { ...this.forks, status: 'LISTO', progress: 1, results: res.results }; this.log('ok', `Máquina del tiempo: ${res.results.length} futuros simulados a ${hours} h`); },
+          (err) => { this.forks = { ...this.forks, status: 'ERROR', error: String(err) }; });
+        this.log('info', `${user.name} bifurca el futuro: ${scenarios.map((s) => s.name).join(' / ')} (${hours} h)`);
+        return { ok: true };
+      }
+      case 'rewind': {
+        const h = this.history.find((x) => x.t === p.t);
+        if (!h) return { ok: false, error: 'No hay una foto de ese momento' };
+        return { ok: true, replace: h.snap, history: this.history.filter((x) => x.t <= h.t), by: user.name };
+      }
       case 'changePin': {
         if (typeof p.pin !== 'string' || p.pin.length < 4 || p.pin.length > 32) return { ok: false, error: 'La clave debe tener entre 4 y 32 caracteres' };
         user.pin = hashPin(String(p.pin));
@@ -451,6 +495,9 @@ export class World {
       offers: E.orders.filter((o) => o.status === 'OFERTA').length,
       tasks: this.staff.tasks.filter((t) => t.status === 'PENDIENTE').length,
       rec: this.twin.recommendation?.status || null, twin: this.settings.twinEnabled,
+      crisis: this.wood.crisis ? { type: this.wood.crisis.type, name: this.wood.crisis.name } : null,
+      air: (({ tExt, hrExt, emcExt, emcCov, src, rain }) => ({ tExt, hrExt, emcExt, emcCov, src, rain }))(this.wood.air()),
+      biomass: +this.wood.biomass.silo.toFixed(1),
     };
   }
 
@@ -477,7 +524,11 @@ export class World {
       stock: Object.values(stock), yard: L.yard, dryPad: L.dryPad, greenPad: L.greenPad,
       kiln: L.kiln.stacks.map((s) => ({ species: s.species, boards: s.boards, left: Math.max(0, Math.round(s.left)) })),
       truck: { state: L.truck.state, pallets: L.truck.pallets.length }, counters: L.counters,
-      agvs: L.agvs.map((a) => ({ id: a.id, label: a.label, state: a.state, mission: a.mission, battery: Math.round(a.battery), wait: a.wait })),
+      agvs: L.agvs.map((a) => ({ id: a.id, type: a.type, label: a.label, state: a.state, mission: a.mission, battery: Math.round(a.battery), wait: a.wait, job: a.job ? { kind: a.job.kind, stackId: a.job.stackId, by: a.job.by } : null })),
+      forkAlert: L.forkAlert(),
+      wood: this.wood.summary(),
+      suggestions: this.suggestions, forks: this.forks,
+      history: this.history.map((x) => ({ t: x.t, cash: x.cash, units: x.units })),
     };
   }
 
@@ -486,7 +537,15 @@ export class World {
       v: 2, seed: this.seed, rngState: this.rngState, t: this.t, speed: this.speed, running: this.running, settings: this.settings,
       placements: this.placements, layoutVersion: this.layoutVersion, events: this.events.slice(0, 120), kpi: this.kpi, zoneCount: this.zoneCount, recAt: this.recAt,
       staff: this.staff.serialize(), twin: this.twin.serialize(), logistics: this.logistics.serialize(), eco: this.eco.serialize(), line: this.line.serialize(),
+      wood: this.wood.serialize(), suggestions: this.suggestions?.status === 'LISTO' ? this.suggestions : null,
     };
+  }
+
+  /** Hourly photo of the whole plant for the time machine (last 24 h, memory only). */
+  recordHistory() {
+    const units = Object.values(this.kpi.produced).reduce((a, b) => a + b, 0);
+    this.history.push({ t: Math.round(this.t), cash: Math.round(this.eco.cash), units, snap: JSON.parse(JSON.stringify(this.serialize())) });
+    if (this.history.length > 24) this.history.shift();
   }
 }
 
