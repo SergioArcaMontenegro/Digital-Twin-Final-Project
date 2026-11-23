@@ -18,6 +18,7 @@ import {
 import { Madera, Mejoras, Escenarios, Trazabilidad, Pregunta } from './WoodTabs.jsx';
 import { Automatico } from './AutoTab.jsx';
 import '../ui/apps.css';
+import './admin.css';
 
 const api = connect({ want: ['state'], app: 'admin' });
 
@@ -27,6 +28,9 @@ const TABS = [
   ['escenarios', 'Crisis y máquina del tiempo', '⏳'], ['trazabilidad', 'Trazabilidad', '▦'], ['pregunta', 'Pregúntale a la planta', '?'],
   ['sim', 'Simulación', '⏱'], ['registro', 'Registro', '☰'],
 ];
+
+// Secciones de la barra lateral (rótulo antes de la pestaña indicada)
+const GROUPS = { resumen: 'Operación', robots: 'Planta y gemelo', pregunta: 'Herramientas' };
 
 export default function Admin() {
   const user = useNet((s) => s.user);
@@ -45,7 +49,8 @@ export default function Admin() {
     <div className="admin">
       <nav className="sidebar">
         <div className="brand"><div className="logo">GD</div><div><b>Planta de madera</b><span>Administración</span></div></div>
-        {TABS.map(([id, name, icon]) => (
+        {TABS.map(([id, name, icon]) => [
+          GROUPS[id] && <div key={`g-${id}`} className="nav-group">{GROUPS[id]}</div>,
           <button key={id} className={`nav ${tab === id ? 'on' : ''}`} onClick={() => go(id)}>
             <span className="ico">{icon}</span>{name}
             {id === 'auto' && <em className={`badge ${st.settings.autoMode ? 'on' : 'off'}`}>{st.settings.autoMode ? 'ON' : 'OFF'}</em>}
@@ -54,8 +59,8 @@ export default function Admin() {
             {id === 'robots' && st.recommendation?.status === 'PENDIENTE' && <em className="badge">1</em>}
             {id === 'escenarios' && st.wood?.crisis && <em className="badge err">!</em>}
             {id === 'madera' && st.wood?.lots.some((l) => l.life !== null && l.life < 6) && <em className="badge">!</em>}
-          </button>
-        ))}
+          </button>,
+        ])}
         <div className="side-foot">
           <a className="btn block" href="/3d/" target="_blank" rel="noreferrer">Abrir planta 3D</a>
           <a className="btn block" href="/app/" target="_blank" rel="noreferrer">App móvil</a>
@@ -66,10 +71,10 @@ export default function Admin() {
       <main className="main">
         <header className="mainbar">
           <h1>{TABS.find((t) => t[0] === tab)?.[1]}</h1>
-          <span className="muted">{fmtClock(st.t)} · turno de {SHIFTS[st.shift].name.toLowerCase()} · {st.running ? `×${st.speed}` : 'en pausa'}</span>
+          <span className="clock">{fmtClock(st.t)} · turno de {SHIFTS[st.shift].name.toLowerCase()} · {st.running ? `×${st.speed}` : 'en pausa'}</span>
           <span className="spacer" />
           <button className={`chip-btn ${st.settings.autoMode ? 'on' : ''}`} title="Modo automático" onClick={() => go('auto')}>{st.settings.autoMode ? '⟳ Automático' : 'Manual'}</button>
-          <b className={st.eco.cash < 0 ? 'err' : ''}>Caja {fmtEur(st.eco.cash)}</b>
+          <b className={`cash-pill ${st.eco.cash < 0 ? 'err' : ''}`}>Caja {fmtEur(st.eco.cash)}</b>
           <ConnBadge />
         </header>
         <div className="content">
