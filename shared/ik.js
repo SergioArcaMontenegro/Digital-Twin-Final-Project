@@ -70,3 +70,34 @@ export function lerpJoints(a, b, t, out = new Array(6)) {
   for (let i = 0; i < 6; i++) out[i] = a[i] + (b[i] - a[i]) * k;
   return out;
 }
+
+/**
+ * Cinemática directa simplificada: puntos de la cadena (pie, hombro, codo, muñeca, TCP)
+ * en el marco donde está montado el robot (`def.pos`, `def.yaw`, `def.inverted`).
+ * Sirve para comprobar que los brazos de una misma celda no se tocan.
+ */
+export function armPoints(def, q) {
+  const S = ROBOT_SPECS[ROBOT_MODELS[def.model].spec];
+  const Lt = toolLength(def.model);
+  const rot = (x, y, a) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+  const sh = [S.a1, S.d1];
+  const u = rot(0, S.L2, q[1]);
+  const el = [sh[0] + u[0], sh[1] + u[1]];
+  const f = rot(S.L3, S.a3, q[1] + q[2]);
+  const wr = [el[0] + f[0], el[1] + f[1]];
+  const g = q[1] + q[2] + q[4];
+  const tcp = [wr[0] + Lt * Math.cos(g), wr[1] + Lt * Math.sin(g)];
+  const c = Math.cos(-def.yaw), sn = Math.sin(-def.yaw);
+  return [[0, S.d1], sh, el, wr, tcp].map(([r, h]) => {
+    const lx = r * Math.cos(q[0]), lz = -r * Math.sin(q[0]);
+    let dx = c * lx - sn * lz, dz = sn * lx + c * lz, dy = h;
+    if (def.inverted) { dy = -dy; dz = -dz; }
+    return [def.pos[0] + dx, def.pos[1] + dy, def.pos[2] + dz];
+  });
+}
+
+/** Radios de los eslabones entre esos puntos (torreta, brazo, antebrazo, muñeca+herramienta). */
+export function armRadii(model) {
+  const R = ROBOT_SPECS[ROBOT_MODELS[model].spec].radius;
+  return [R.turret, R.upper, R.fore, R.wrist];
+}

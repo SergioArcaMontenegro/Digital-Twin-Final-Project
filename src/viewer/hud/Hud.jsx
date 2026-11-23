@@ -6,6 +6,36 @@ import { T_ALARM } from '../../../shared/sim/twin.js';
 import { useNet, live } from '../../net/client.js';
 import { useUI } from '../ui.js';
 import { CrisisBanner, AirChip, AskBubble } from './WoodHud.jsx';
+import {
+  Pause, Play, Tag, Move, Home, LayoutDashboard, Smartphone, LogIn, LogOut, Workflow, ChevronDown, ChevronLeft, ChevronRight,
+  ArrowLeft, MousePointer2, X, Users, Truck, Factory, RotateCw,
+} from 'lucide-react';
+
+const I = (C, size = 15) => <C size={size} strokeWidth={1.8} aria-hidden="true" />;
+
+// Secciones agrupadas en el orden en que pasa la madera
+const GROUPS = [
+  { name: 'Madera', ids: ['ASE', 'KILN', 'SEC'] },
+  { name: 'Línea de producción', ids: ['CEP', 'CNC', 'LIJ', 'ENS', 'BAR', 'PAL'] },
+  { name: 'Logística', ids: ['ALM', 'DOCK', 'AGVB'] },
+  { name: 'Apoyo', ids: ['CTRL', 'MANT'] },
+];
+const STATIONS = ['CEP', 'CNC', 'LIJ', 'ENS', 'BAR', 'PAL'];
+const SPEEDS_UI = SIM_SPEEDS.filter((v) => v <= 60);
+const store = { get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } } };
+
+function Fold({ id, title, icon, extra, children, open: def = true }) {
+  const [open, setOpen] = useState(() => store.get(`fold.${id}`, def));
+  const toggle = () => { setOpen(!open); store.set(`fold.${id}`, !open); };
+  return (
+    <section className={`fold ${open ? 'open' : ''}`}>
+      <button className="fold-head" onClick={toggle} aria-expanded={open}>
+        {icon && I(icon, 14)}<span>{title}</span>{extra}<ChevronDown size={14} className="chev" aria-hidden="true" />
+      </button>
+      {open && <div className="fold-body">{children}</div>}
+    </section>
+  );
+}
 
 const EV_CLASS = { err: 'err', warn: 'warn', ok: 'ok', twin: 'info', plc: 'info', info: '', auto: 'auto' };
 
@@ -50,39 +80,53 @@ function TopBar({ api, toast }) {
   const placements = useNet((s) => s.scene?.placements);
   const [login, setLogin] = useState(null);
   const act = async (a, p) => { const r = await api.action(a, p); if (!r.ok) toast(r.error || 'No se pudo'); };
-  const startEdit = () => { if (!isAdmin) { setLogin('Para mover las secciones hace falta el usuario de gerencia.'); return; } useUI.getState().setEdit(true, placements || DEFAULT_PLACEMENTS); };
+  const need = (why, fn) => (isAdmin ? fn() : setLogin(why));
+  const startEdit = () => need('Para mover las secciones hace falta el usuario de gerencia.', () => useUI.getState().setEdit(true, placements || DEFAULT_PLACEMENTS));
+  const conn = mode === 'local' ? 'Simulación local' : status === 'conectado' ? 'En línea' : 'Reconectando…';
   return (
     <header className="topbar panel">
       <div className="brand">
         <div className="logo">GD</div>
-        <div><h1>Planta de madera · Gemelo digital</h1><p>{mode === 'local' ? 'Simulación en este navegador' : status === 'conectado' ? 'Conectado al servidor' : 'Reconectando…'}</p></div>
+        <div><h1>Planta de madera</h1><p><i className={`dot ${status === 'conectado' || mode === 'local' ? 'ok' : 'warn'}`} />{conn}</p></div>
       </div>
-      <div className="clock"><b>{tk ? fmtClock(t) : '—'}</b><span>Turno de {SHIFTS[hud.shift]?.name.toLowerCase() || '—'} · {tk?.running ? `×${tk.speed}` : 'en pausa'}</span></div>
-      <div className="group kpis">
+
+      <div className="clock">
+        <b>{tk ? fmtClock(t) : '—'}</b>
+        <span>Turno de {SHIFTS[hud.shift]?.name.toLowerCase() || '—'}</span>
+      </div>
+
+      <div className="play" title="Velocidad de la simulación (×1 = tiempo real)">
+        <button className="btn icon" aria-label={tk?.running ? 'Pausa' : 'Continuar'} onClick={() => need('Para pausar la simulación hace falta el usuario de gerencia.', () => act('setRunning', { running: !tk?.running }))}>
+          {tk?.running ? I(Pause) : I(Play)}
+        </button>
+        <div className="seg">
+          {SPEEDS_UI.map((v) => (
+            <button key={v} className={tk?.speed === v ? 'on' : ''} onClick={() => need('Para cambiar la velocidad hace falta el usuario de gerencia.', () => act('setSimSpeed', { speed: v }))}>×{v}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="kpis">
         <div className="kpi"><span>Caja</span><b className={hud.cash < 0 ? 'err' : ''}>{fmtEur(hud.cash || 0)}</b></div>
-        <div className="kpi"><span>Uds. turno</span><b>{hud.shiftUnits ?? 0}</b></div>
+        <div className="kpi"><span>Línea</span><b className={tk?.line?.blocked ? 'warn' : 'ok'} title={tk?.line?.blocked || ''}><i className={`dot ${tk?.line?.blocked ? 'warn' : 'ok'}`} />{tk?.line?.blocked ? 'Parada' : 'En marcha'}</b></div>
         <div className="kpi"><span>Pedidos</span><b>{hud.openOrders ?? 0}{hud.offers ? <small className="warn"> +{hud.offers}</small> : null}</b></div>
-        <div className="kpi"><span>Línea</span><b className={tk?.line?.blocked ? 'warn' : 'ok'} title={tk?.line?.blocked}>{tk?.line?.blocked ? 'Parada' : 'En marcha'}</b></div>
+        <div className="kpi"><span>Unidades turno</span><b>{hud.shiftUnits ?? 0}</b></div>
         <AirChip />
       </div>
-      {isAdmin && (
-        <div className="group">
-          <button className="btn icon" title={tk?.running ? 'Pausa' : 'Continuar'} onClick={() => act('setRunning', { running: !tk?.running })}>{tk?.running ? '❚❚' : '▶'}</button>
-          <select className="speed" value={tk?.speed || 1} title="Velocidad de la simulación" onChange={(e) => act('setSimSpeed', { speed: +e.target.value })}>{SIM_SPEEDS.map((s) => <option key={s} value={s}>×{s}</option>)}</select>
-        </div>
-      )}
-      <div className="group">
+
+      <div className="group actions">
         <button className={`auto-chip ${hud.auto ? 'on' : ''}`} title={hud.auto ? `Modo automático activo${hud.autoLast ? ` · última decisión: ${hud.autoLast.text}` : ''}` : 'Modo manual'}
-          onClick={() => (isAdmin ? act('setSetting', { key: 'autoMode', value: !hud.auto }) : setLogin('Para cambiar el modo automático hace falta el usuario de gerencia.'))}>
-          {hud.auto ? '⟳ AUTO' : 'MANUAL'}
+          onClick={() => need('Para cambiar el modo automático hace falta el usuario de gerencia.', () => act('setSetting', { key: 'autoMode', value: !hud.auto }))}>
+          {I(Workflow, 14)}{hud.auto ? 'Automático' : 'Manual'}
         </button>
-        <label className="switch"><input type="checkbox" checked={showLabels} onChange={() => useUI.getState().toggleLabels()} /><span>Etiquetas</span></label>
-        {!edit && <button className="btn" onClick={startEdit}>✥ Editar planta</button>}
-        <a className="btn icon" href="/" title="Inicio">⌂</a>
-        <a className="btn" href="/admin/" target="_blank" rel="noreferrer">Admin</a>
-        <a className="btn" href="/app/" target="_blank" rel="noreferrer">App móvil</a>
-        {user ? <button className="btn ghost" title="Cerrar sesión" onClick={() => api.logout()}>{user.name.split(' ')[0]} ⎋</button>
-          : <button className="btn ghost" onClick={() => setLogin('')}>Entrar</button>}
+        <button className={`btn icon ${showLabels ? 'on' : ''}`} title={showLabels ? 'Ocultar etiquetas' : 'Mostrar etiquetas'} aria-pressed={showLabels} onClick={() => useUI.getState().toggleLabels()}>{I(Tag)}</button>
+        {!edit && <button className="btn icon" title="Editar la distribución de la planta" onClick={startEdit}>{I(Move)}</button>}
+        <span className="sep" />
+        <a className="btn icon" href="/" title="Inicio">{I(Home)}</a>
+        <a className="btn icon" href="/admin/" target="_blank" rel="noreferrer" title="Administración">{I(LayoutDashboard)}</a>
+        <a className="btn icon" href="/app/" target="_blank" rel="noreferrer" title="App móvil">{I(Smartphone)}</a>
+        {user ? <button className="btn ghost" title="Cerrar sesión" onClick={() => api.logout()}>{user.name.split(' ')[0]} {I(LogOut, 14)}</button>
+          : <button className="btn ghost" onClick={() => setLogin('')}>{I(LogIn, 14)} Entrar</button>}
       </div>
       {login !== null && <LoginModal api={api} reason={login} onClose={() => setLogin(null)} />}
     </header>
@@ -96,44 +140,64 @@ function focusZone(plant, id) {
   useUI.getState().setFocus({ pos: [z.pl.x + d * 0.35, d * 0.75, z.pl.z + d * 0.95], target: [z.pl.x, 1, z.pl.z] });
 }
 
+function stationState(tk, id) {
+  const i = STATIONS.indexOf(id);
+  if (i < 0 || !tk?.line) return null;
+  const tr = tk.line.trays[i], w = tk.line.work?.[id];
+  if (!tr) return { tone: '', text: 'vacía' };
+  if (id !== 'PAL' && !tr.route.includes(id)) return { tone: '', text: 'no pasa' };
+  if (w?.wait) return { tone: 'warn', text: 'espera' };
+  if (w && !w.done && tk.line.phase === 'WORK') return { tone: 'ok', text: 'trabajando' };
+  return { tone: 'ok', text: 'lista' };
+}
+
 function LeftPanel({ plant }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(() => store.get('panel.left', true));
+  const sel = useUI((s) => s.selected);
   useNet((s) => s.tickT);
   const tk = live.tick;
-  if (!open) return <aside className="side left panel collapsed"><button className="collapse" onClick={() => setOpen(true)}>›</button></aside>;
+  const toggle = (v) => { setOpen(v); store.set('panel.left', v); };
+  if (!open) return <aside className="side left panel collapsed"><button className="collapse" title="Mostrar panel" onClick={() => toggle(true)}>{I(ChevronRight, 14)}</button></aside>;
+  const posts = Object.values(tk?.posts || {});
+  const missing = posts.filter((p) => !p.staffed).length;
+  const agvs = tk?.logistics?.agvs || [];
   return (
     <aside className="side left panel">
-      <button className="collapse" onClick={() => setOpen(false)}>‹</button>
-      <section>
-        <h2>Secciones</h2>
-        <div className="zone-list">
-          {ZONE_IDS.map((id) => (
-            <button key={id} className="zone-item" onClick={() => focusZone(plant, id)}>
-              <i style={{ background: ZONES[id].color }} />{ZONES[id].short}
-              {ZONES[id].cell && tk && <ZoneRobots id={id} />}
-            </button>
-          ))}
-        </div>
-      </section>
-      <section>
-        <h2>Puestos de este turno</h2>
-        {tk && Object.values(tk.posts || {}).map((p) => (
+      <button className="collapse" title="Ocultar panel" onClick={() => toggle(false)}>{I(ChevronLeft, 14)}</button>
+      <section className="side-title"><h2>{I(Factory, 14)} Planta</h2><p className="muted small">Pulsa una sección para ir a ella.</p></section>
+      {GROUPS.map((g) => (
+        <Fold key={g.name} id={`g.${g.name}`} title={g.name}>
+          <div className="zone-list">
+            {g.ids.filter((id) => ZONES[id]).map((id) => {
+              const s = stationState(tk, id);
+              return (
+                <button key={id} className="zone-item" onClick={() => focusZone(plant, id)}>
+                  <i style={{ background: ZONES[id].color }} /><span className="zn">{ZONES[id].short}</span>
+                  {ZONES[id].cell && tk ? <ZoneRobots id={id} /> : s ? <span className={`right st ${s.tone}`}>{s.text}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        </Fold>
+      ))}
+      <Fold id="vehiculos" title="Vehículos" icon={Truck} extra={<span className="count">{agvs.filter((a) => a.state === 'MOVING' || a.state === 'ACTION').length}/{agvs.length} activos</span>}>
+        {agvs.map((a) => (
+          <button key={a.id} className={`agv-row ${sel === a.id ? 'on' : ''}`} onClick={() => useUI.getState().select(a.id)}>
+            <b>{a.id}</b>
+            <span className={`st ${a.state === 'WAIT' ? 'warn' : a.state === 'IDLE' ? '' : 'ok'}`}>{a.state === 'MOVING' ? 'en ruta' : a.state === 'WAIT' ? 'espera' : a.state === 'ACTION' ? 'cargando' : 'libre'}</span>
+            <span className="muted small ellipsis">{a.state === 'WAIT' ? a.wait : a.mission}</span>
+            <span className="batt" title={`Batería ${Math.round(a.battery)} %`}><i style={{ width: `${a.battery}%`, background: a.battery < 25 ? 'var(--err)' : 'var(--ok)' }} /></span>
+          </button>
+        ))}
+      </Fold>
+      <Fold id="personal" title="Personal del turno" icon={Users} open={false} extra={missing ? <span className="count warn">{missing} sin cubrir</span> : <span className="count">completo</span>}>
+        {posts.map((p) => (
           <div key={p.id} className="post">
             <span className={`dot ${p.staffed ? 'ok' : 'err'}`} />
             <div><b>{p.name}</b><p className="muted small">{p.staffed ? p.who.join(', ') : `Sin personal · se detiene ${p.stops}`}</p></div>
           </div>
         ))}
-      </section>
-      <section>
-        <h2>AGV</h2>
-        {tk?.logistics?.agvs.map((a) => (
-          <button key={a.id} className="agv-row" onClick={() => useUI.getState().select(a.id)}>
-            <b>{a.id}</b><span className={`chip ${a.state === 'WAIT' ? 'warn' : a.state === 'IDLE' ? '' : 'ok'}`}>{a.state === 'MOVING' ? 'en ruta' : a.state === 'WAIT' ? 'espera' : a.state === 'ACTION' ? 'carga' : 'libre'}</span>
-            <span className="muted small">{a.state === 'WAIT' ? a.wait : a.mission}</span>
-            <span className="batt"><i style={{ width: `${a.battery}%`, background: a.battery < 25 ? 'var(--err)' : 'var(--ok)' }} /></span>
-          </button>
-        ))}
-      </section>
+      </Fold>
     </aside>
   );
 }
@@ -188,10 +252,10 @@ function AgvDetail({ id }) {
   if (!a) return null;
   return (
     <section>
-      <h3>{a.id} <span className="chip">{a.type === 'fork' ? 'carretilla' : 'elevación'}</span></h3>
+      <h3>{a.id} <span className="chip">{a.type === 'forklift' ? 'carretilla con conductor' : a.type === 'fork' ? 'AGV de horquillas' : 'AGV de elevación'}</span></h3>
       <p className="muted small">{a.label}</p>
       <div className="metrics">
-        <div><span>Estado</span><b>{a.state}</b></div>
+        <div><span>Estado</span><b>{{ MOVING: 'En ruta', WAIT: 'Esperando', ACTION: 'Cargando / descargando', IDLE: 'Libre' }[a.state] || a.state}</b></div>
         <div><span>Misión</span><b>{a.mission}</b></div>
         {a.wait && <div><span>Espera</span><b className="warn">{a.wait}</b></div>}
         <div><span>Batería</span><b>{Math.round(a.battery)} %</b><Bar v={100 - a.battery} max={100} warn={70} err={80} /></div>
@@ -212,29 +276,27 @@ function LineOverview() {
   return (
     <section>
       <h2>Línea de producción</h2>
-      <p className={L.blocked ? 'warn' : 'ok'}>{L.blocked || (L.phase === 'TRANSFER' ? 'Avanzando bandejas' : 'Trabajando')}</p>
-      <p className="muted small">Último ciclo {L.lastCycle ? `${L.lastCycle.toFixed(0)} s` : '—'} · medio {L.avgCycle ? `${L.avgCycle.toFixed(0)} s` : '—'}</p>
-      <div className="trays">
-        {['CEP', 'CNC', 'LIJ', 'ENS', 'BAR', 'PAL'].map((s, i) => {
+      <p className={L.blocked ? 'warn' : 'ok'}><i className={`dot ${L.blocked ? 'warn' : 'ok'}`} />{L.blocked || (L.phase === 'TRANSFER' ? 'Avanzando bandejas' : 'Trabajando')}</p>
+      <div className="flow" role="list">
+        {STATIONS.map((s, i) => {
           const tr = L.trays[i];
-          const w = L.work?.[s];
+          const state = stationState(tk, s);
           return (
-            <div key={s} className="tray">
-              <b>{s}</b>
-              {tr ? <span>{PRODUCTS[tr.product].name} · {SPECIES[tr.species].name}{tr.tone !== 'natural' ? ` · ${TONES[tr.tone].name}` : ''}</span> : <span className="muted">vacía</span>}
-              {tr && !tr.route.includes(s) && s !== 'PAL' ? <em className="muted">no pasa</em> : w?.wait ? <em className="warn">{w.wait}</em> : null}
+            <div key={s} role="listitem" className={`step ${state?.tone || ''} ${tr ? '' : 'empty'}`} title={tr ? `${PRODUCTS[tr.product].name} · ${SPECIES[tr.species].name}${tr.tone !== 'natural' ? ` · ${TONES[tr.tone].name}` : ''} · ${state?.text}` : 'vacía'}>
+              <b>{s}</b><span>{tr ? PRODUCTS[tr.product].short.toLowerCase() : '—'}</span>
             </div>
           );
         })}
       </div>
+      <p className="muted small">Ciclo medio {L.avgCycle ? `${L.avgCycle.toFixed(0)} s` : '—'} · último {L.lastCycle ? `${L.lastCycle.toFixed(0)} s` : '—'}. Pasa el ratón por una estación para ver qué lleva.</p>
       {st && (
         <>
-          <h2 style={{ marginTop: 14 }}>Plan de fabricación</h2>
-          {st.plan.filter((p) => p.status !== 'HECHA').slice(0, 6).map((p) => (
+          <h2 className="mt">Próximas órdenes</h2>
+          {st.plan.filter((p) => p.status !== 'HECHA').slice(0, 4).map((p) => (
             <div key={p.id} className="po">
-              <b>{p.id}</b> {p.qty} {PRODUCTS[p.product].unit} de {SPECIES[p.species].name.toLowerCase()}
+              <div className="po-h"><b>{p.qty} {PRODUCTS[p.product].unit} de {SPECIES[p.species].name.toLowerCase()}</b><span className="muted small">{p.done}/{p.qty}</span></div>
               <Bar v={p.done} max={p.qty} />
-              <span className="muted small">{p.done}/{p.qty} · {p.orderId || 'stock'} · ruta {p.route.join('→')}</span>
+              <span className="muted small">{p.id} · {p.orderId ? `pedido ${p.orderId}` : 'para stock'}</span>
             </div>
           ))}
         </>
@@ -245,18 +307,32 @@ function LineOverview() {
 
 function RightPanel({ api, toast }) {
   const sel = useUI((s) => s.selected);
-  const [open, setOpen] = useState(true);
-  if (!open) return <aside className="side right panel collapsed"><button className="collapse" onClick={() => setOpen(true)}>‹</button></aside>;
+  const [open, setOpen] = useState(() => store.get('panel.right', true));
+  const toggle = (v) => { setOpen(v); store.set('panel.right', v); };
+  if (!open) return <aside className="side right panel collapsed"><button className="collapse" title="Mostrar panel" onClick={() => toggle(true)}>{I(ChevronLeft, 14)}</button></aside>;
   const isRobot = sel && live.tick?.robots?.[sel];
-  const isAgv = sel?.startsWith('AGV');
+  const isAgv = sel && live.tick?.logistics?.agvs?.some((a) => a.id === sel);
+  const detail = isRobot || isAgv;
   return (
     <aside className="side right panel">
-      <button className="collapse" onClick={() => setOpen(false)}>›</button>
+      <button className="collapse" title="Ocultar panel" onClick={() => toggle(false)}>{I(ChevronRight, 14)}</button>
+      {detail && <button className="back" onClick={() => useUI.getState().select(null)}>{I(ArrowLeft, 14)} Volver al resumen</button>}
       {isRobot ? <RobotDetail id={sel} api={api} toast={toast} /> : isAgv ? <AgvDetail id={sel} /> : <LineOverview />}
-      {sel && <button className="btn small" onClick={() => useUI.getState().select(null)}>Cerrar detalle</button>}
-      <Twin />
-      <AutoPanel />
+      {!detail && <Twin />}
+      {!detail && <AutoPanel />}
     </aside>
+  );
+}
+
+function Hint() {
+  const [show, setShow] = useState(() => store.get('hint3d', true));
+  if (!show) return null;
+  return (
+    <div className="hint panel">
+      {I(MousePointer2, 14)}
+      <span><b>Arrastra</b> para girar</span><span><b>Rueda</b> para acercar</span><span><b>Clic derecho</b> para desplazar</span><span><b>Clic</b> en un robot o vehículo para ver su estado</span>
+      <button className="btn icon ghost" title="Entendido" onClick={() => { setShow(false); store.set('hint3d', false); }}>{I(X, 14)}</button>
+    </div>
   );
 }
 
@@ -265,10 +341,9 @@ function AutoPanel() {
   if (!st?.settings?.autoMode) return null;
   const d = st.auto?.decisions?.slice(0, 5) || [];
   return (
-    <section>
-      <h2>Modo automático <span className="chip ok">activo</span></h2>
+    <Fold id="auto" title="Modo automático" icon={Workflow} extra={<span className="count ok">activo</span>} open={false}>
       {d.length ? d.map((x, i) => <p key={i} className="small"><b>{fmtClock(x.t, false)} · {x.area}</b> {x.text}</p>) : <p className="muted small">Coordinando pedidos, plan, compras, máquinas, logística y plantilla…</p>}
-    </section>
+    </Fold>
   );
 }
 
@@ -277,8 +352,7 @@ function Twin() {
   const rec = st?.recommendation;
   if (!st) return null;
   return (
-    <section>
-      <h2>Gemelo · decisión de turno {st.settings.twinEnabled ? '' : <span className="chip warn">desactivado</span>}</h2>
+    <Fold id="twin" title="Gemelo · decisión de turno" open={false} extra={st.settings.twinEnabled ? (rec?.status === 'PENDIENTE' ? <span className="count warn">pendiente</span> : null) : <span className="count warn">desactivado</span>}>
       {!rec ? <p className="muted small">Se calcula 15 min después de cada cambio de turno.</p> : (
         <>
           <p className="small"><span className={`chip ${rec.status === 'PENDIENTE' ? 'warn' : rec.status === 'APROBADA' ? 'ok' : ''}`}>{rec.status}</span> {fmtClock(rec.at)}{rec.by ? ` · ${rec.by}` : ''}</p>
@@ -287,13 +361,13 @@ function Twin() {
         </>
       )}
       <p className="muted small">Paradas no programadas: <b>{st.kpi.unplanned}</b> · simultáneas: <b>{st.kpi.simultaneous}</b> · preventivos: <b>{st.kpi.maint}</b> · sin paradas: {fmtDur(st.kpi.sinceStop)}</p>
-    </section>
+    </Fold>
   );
 }
 
 function Ticker() {
   const st = useNet((s) => s.state);
-  const ev = st?.events?.slice(0, 5) || [];
+  const ev = st?.events?.slice(0, 3) || [];
   return (
     <footer className="ticker panel">
       {ev.map((e, i) => <span key={`${e.t}-${i}`} className={EV_CLASS[e.level] || ''}><b>{fmtClock(e.t, false)}</b> {e.msg}</span>)}
@@ -344,15 +418,15 @@ function EditPanel({ api, usePlant, toast }) {
             <div key={id} className={`zone-item ${editZone === id ? 'on' : ''}`} onClick={() => { useUI.getState().setEditZone(id); focusZone(plant, id); }}>
               <i style={{ background: ZONES[id].color }} />{ZONES[id].short}
               <span className="right muted small">{draft[id].x}, {draft[id].z} · {draft[id].rot * 90}°</span>
-              {ZONES[id].movable ? <button className="btn icon" title="Girar 90°" onClick={(e) => { e.stopPropagation(); rot(id); }}>⟳</button> : <span className="chip">fija</span>}
+              {ZONES[id].movable ? <button className="btn icon" title="Girar 90°" onClick={(e) => { e.stopPropagation(); rot(id); }}>{I(RotateCw, 14)}</button> : <span className="chip">fija</span>}
             </div>
           ))}
         </div>
       </section>
       <section>
         <h2>Validación</h2>
-        {plant.valid ? <p className="ok">✓ Distribución válida · cinta de {plant.conveyor.length.toFixed(1)} m</p>
-          : plant.errors.slice(0, 8).map((e, i) => <p key={i} className="err small">✕ {e.msg}</p>)}
+        {plant.valid ? <p className="ok">Distribución válida · cinta de {plant.conveyor.length.toFixed(1)} m</p>
+          : plant.errors.slice(0, 8).map((e, i) => <p key={i} className="err small">{e.msg}</p>)}
         <p className="muted small">{changed.length ? `${changed.length} sección(es) modificada(s): ${changed.join(', ')}` : 'Sin cambios'}</p>
       </section>
       <div className="row">
@@ -376,6 +450,7 @@ export function Hud({ api, usePlant }) {
       {!edit && <Ticker />}
       {!edit && <CrisisBanner />}
       {!edit && <AskBubble />}
+      {!edit && <Hint />}
       {msg && <div className="toast panel">{msg}</div>}
       {edit && <div className="edit-banner panel">MODO EDICIÓN · los cambios no se aplican hasta pulsar «Aplicar»</div>}
     </div>

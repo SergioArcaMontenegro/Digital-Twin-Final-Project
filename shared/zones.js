@@ -147,7 +147,7 @@ export const ZONES = {
 ZONES.ALM.geo.bays.forEach((x, b) => ZONES.ALM.geo.rowZ.forEach((z, row) => {
   ZONES.ALM.ports[`rack_${row}_${b}`] = { p: [x, 0], h: row === 0 ? PI / 2 : -PI / 2, approach: 0, reachTo: Math.abs(z) };
 }));
-ZONES.AGVB.geo.chargers.forEach((x, i) => { ZONES.AGVB.ports[`chg_${i}`] = { p: [x, 0.15], h: PI / 2, approach: 0 }; });
+ZONES.AGVB.geo.chargers.forEach((x, i) => { ZONES.AGVB.ports[`chg_${i}`] = { p: [x, 0.15], h: PI / 2, approach: 2.6 }; /* entran y salen rectos, sin barrer a los vecinos */ });
 
 export const ZONE_IDS = Object.keys(ZONES);
 

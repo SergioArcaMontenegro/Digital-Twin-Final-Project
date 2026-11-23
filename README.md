@@ -222,6 +222,12 @@ entre estaciones y se valida que todo esté dentro de la nave, sin solapes, que 
 pueda unir las estaciones y que los AGV lleguen a todos los puntos de carga. Al aplicar,
 la planta se reorganiza sin parar: los AGV recalculan rutas y entregan lo que llevaban.
 
+## Anticolisión
+
+- **Vehículos** (AGV y carretilla): cada uno tiene su huella real en planta (rectángulo orientado + margen). Antes de avanzar o girar se comprueba que la nueva pose no pisa la de otro; si la pisaría, espera, replanifica rodeando a los aparcados o retrocede para dejar paso. Los carriles de entrada a cada puesto son de uno en uno y los AGV entran y salen de su cargador en recto.
+- **Brazos de una misma celda**: el reposo está recogido sobre su pedestal y, cuando trabajan a la vez, cada tramo de su programa solo empieza si durante todo el tramo no toca a los demás (reserva por tiempo). La simulación usa el ciclo real con esas esperas. `scripts/arm-variants.mjs` elige, para cada producto y reparto, cómo dividir y ordenar las piezas para esperar lo mínimo (`shared/armVariants.json`).
+- `tests/collision-test.mjs` lo comprueba: 0 solapes de vehículos en 8 h de planta y 0 contactos entre brazos en todas las combinaciones de celda, producto y brazos activos.
+
 ## Gemelo digital de los brazos
 
 | Símbolo | En el código (`shared/sim/twin.js`) |

@@ -17,6 +17,7 @@ import { Agvs, Workers } from './scene/Movers.jsx';
 import { Hud } from './hud/Hud.jsx';
 import '../ui/twin.css';
 import './viewer.css';
+import './hud/hud.css';
 
 const api = connect({ want: ['tick', 'scene', 'state'], app: 'viewer' });
 

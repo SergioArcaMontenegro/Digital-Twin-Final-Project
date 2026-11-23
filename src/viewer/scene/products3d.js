@@ -10,7 +10,8 @@
 import * as THREE from 'three';
 import { PRODUCTS, LINE_STATIONS } from '../../../shared/config.js';
 import { PARTS, BLANK, DIMS, woodColor } from '../../../shared/products.js';
-import { cellPlan, partStates } from '../../../shared/timeline.js';
+import { cellPlan, partStates, armSchedule } from '../../../shared/timeline.js';
+const schedOf = (cell, product, work) => (work.active?.length > 1 && work.times ? armSchedule(cell, product, work.active.map((a) => ({ index: a.index, share: a.share })), work.times) : null);
 
 const box = new THREE.BoxGeometry(1, 1, 1);
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
@@ -132,19 +133,19 @@ export function trayState(tray, idx, line, t) {
   if (done.has('CNC') || !tray.route.includes('CNC')) s.cut = true;
   else if (st === 'CNC' && live && work.active?.length) {
     const plan = cellPlan('CNC', tray.product, work.active);
-    s.cut = partStates('CNC', plan, work.times, t - work.start).map((x) => x === 'cut');
+    s.cut = partStates('CNC', plan, work.times, t - work.start, schedOf('CNC', tray.product, work)).map((x) => x === 'cut');
   }
   // lijado
   if (done.has('LIJ')) s.sand = true;
   else if (st === 'LIJ' && live && work.active?.length) {
     const plan = cellPlan('LIJ', tray.product, work.active);
-    s.sand = partStates('LIJ', plan, work.times, t - work.start).map((x) => x === 'sanded');
+    s.sand = partStates('LIJ', plan, work.times, t - work.start, schedOf('LIJ', tray.product, work)).map((x) => x === 'sanded');
   }
   // ensamblaje
   if (tray.product === 'tablon' || done.has('ENS')) s.asm = parts.map(() => (tray.product === 'tablon' || done.has('ENS') ? 'asm' : 'lay'));
   else if (st === 'ENS' && live && work.active?.length) {
     const plan = cellPlan('ENS', tray.product, work.active);
-    s.asm = partStates('ENS', plan, work.times, t - work.start).map((x) => (x && typeof x === 'object' ? { k: x.k } : x || 'lay'));
+    s.asm = partStates('ENS', plan, work.times, t - work.start, schedOf('ENS', tray.product, work)).map((x) => (x && typeof x === 'object' ? { k: x.k } : x || 'lay'));
   }
   // barniz
   if (done.has('BAR')) s.bar = 1;

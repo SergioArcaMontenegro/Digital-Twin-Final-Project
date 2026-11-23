@@ -1,0 +1,70 @@
+{
+ "CNC|silla|0+1": {
+  "near": true,
+  "rev": 3
+ },
+ "CNC|mesa|0+1": {
+  "near": true,
+  "rev": 0
+ },
+ "CNC|estanteria|0+1": {
+  "near": false,
+  "rev": 1
+ },
+ "LIJ|tablon|0+1": {
+  "near": true,
+  "rev": 0
+ },
+ "LIJ|silla|0+1": {
+  "near": true,
+  "rev": 0
+ },
+ "LIJ|mesa|0+1": {
+  "near": true,
+  "rev": 0
+ },
+ "LIJ|estanteria|0+1": {
+  "near": true,
+  "rev": 0
+ },
+ "ENS|silla|0+1": {
+  "near": true,
+  "rev": 3
+ },
+ "ENS|silla|0+1+2": {
+  "near": false,
+  "rev": 2
+ },
+ "ENS|mesa|0+1": {
+  "near": true,
+  "rev": 2
+ },
+ "ENS|mesa|0+2": {
+  "near": true,
+  "rev": 0
+ },
+ "ENS|mesa|1+2": {
+  "near": false,
+  "rev": 2
+ },
+ "ENS|mesa|0+1+2": {
+  "near": true,
+  "rev": 6
+ },
+ "ENS|estanteria|0+1": {
+  "near": true,
+  "rev": 2
+ },
+ "ENS|estanteria|0+2": {
+  "near": true,
+  "rev": 4
+ },
+ "ENS|estanteria|1+2": {
+  "near": true,
+  "rev": 0
+ },
+ "ENS|estanteria|0+1+2": {
+  "near": true,
+  "rev": 2
+ }
+}

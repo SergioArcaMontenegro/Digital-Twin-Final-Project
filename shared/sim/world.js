@@ -104,8 +104,8 @@ export class Line {
     if (st === 'CEP') return { kind: 'CEP', start: w.t, cycle: w.settings.cepTime, product: tray.product };
     const active = w.twin.active(st);
     if (!active.length) return { wait: `Celda ${st} sin brazos disponibles` };
-    const { times, cycle } = w.twin.workTimes(st, tray.product, active);
-    return { kind: 'CELL', start: w.t, times, cycle, active: active.map((a) => ({ index: a.index, share: a.share, v: a.v, id: a.id })), product: tray.product };
+    const { times, cycle, ends } = w.twin.workTimes(st, tray.product, active);
+    return { kind: 'CELL', start: w.t, times, cycle, ends, active: active.map((a) => ({ index: a.index, share: a.share, v: a.v, id: a.id })), product: tray.product };
   }
 
   /** Un brazo ha cambiado de estado o de velocidad: se reparte de nuevo lo que falta. */
@@ -117,8 +117,8 @@ export class Line {
     const prog = clamp((w.t - info.start) / Math.max(1e-6, info.cycle), 0, 1);
     const active = w.twin.active(cellId);
     if (!active.length) { this.work[cellId] = { wait: `Celda ${cellId} sin brazos disponibles` }; return; }
-    const { times, cycle } = w.twin.workTimes(cellId, this.slots[i].product, active);
-    Object.assign(info, { times, cycle, active: active.map((a) => ({ index: a.index, share: a.share, v: a.v, id: a.id })), start: w.t - prog * cycle });
+    const { times, cycle, ends } = w.twin.workTimes(cellId, this.slots[i].product, active);
+    Object.assign(info, { times, cycle, ends, active: active.map((a) => ({ index: a.index, share: a.share, v: a.v, id: a.id })), start: w.t - prog * cycle });
   }
 
   step(h) {

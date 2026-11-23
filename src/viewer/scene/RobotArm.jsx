@@ -11,7 +11,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
-import { cellPlan, poseAt } from '../../../shared/timeline.js';
+import { cellPlan, poseAt, armSchedule, armClock } from '../../../shared/timeline.js';
 import { ROBOT_SPECS, ROBOT_MODELS } from '../../../shared/robotSpecs.js';
 import { T_ALARM } from '../../../shared/sim/twin.js';
 import { live } from '../../net/client.js';
@@ -124,7 +124,9 @@ export function robotCycle(def, out) {
   if (!product || !act.some((a) => a.index === def.index)) { out.q = 'home'; return r; }
   const plan = cellPlan(def.cellId, product, act);
   const T = info.times?.[def.index] || 0;
-  const u = simNow() - info.start;
+  const u0 = simNow() - info.start;
+  // varios brazos en la celda: cada uno sigue su reloj con las esperas anticolisión
+  const u = act.length > 1 && info.times ? armClock(armSchedule(def.cellId, product, act.map((a) => ({ index: a.index, share: a.share })), info.times), def.index, u0) : u0;
   const wps = plan.byRobot[def.index] || [];
   const p = poseAt(wps, plan.home[def.index], T, u);
   out.u = u; out.T = T;

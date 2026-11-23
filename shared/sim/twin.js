@@ -13,6 +13,7 @@
 // Desgaste tipo Arrhenius: se duplica cada +10 °C y escala con el ciclo y con v².
 // ─────────────────────────────────────────────────────────────────────────────
 import { CELL_ROBOTS } from '../zones.js';
+import { armSchedule } from '../timeline.js';
 import { PRODUCTS, ROBOT_CELLS, COSTS } from '../config.js';
 
 export const T_ALARM = 95;
@@ -78,8 +79,15 @@ export class Twin {
     const W = PRODUCTS[product].work[cellId] || 0;
     const times = {};
     let cycle = 0;
-    for (const a of act) { times[a.index] = W * a.share * slowdown(a.v); cycle = Math.max(cycle, times[a.index]); }
-    return { times, cycle, W };
+    // tiempos redondeados a 0,5 s: el calendario anticolisión se cachea por estos valores
+    for (const a of act) { times[a.index] = Math.max(0.5, Math.round(W * a.share * slowdown(a.v) * 2) / 2); cycle = Math.max(cycle, times[a.index]); }
+    // varios brazos sobre la misma pieza: se turnan donde sus trayectorias se cruzan
+    let ends = null;
+    if (W > 0 && act.length > 1) {
+      const sc = armSchedule(cellId, product, act.map((a) => ({ index: a.index, share: a.share })), times);
+      cycle = Math.max(cycle, sc.cycle); ends = sc.ends;
+    }
+    return { times, cycle, W, ends };
   }
 
   /** Registra el producto procesado para el contenido de trabajo medio (what-if). */

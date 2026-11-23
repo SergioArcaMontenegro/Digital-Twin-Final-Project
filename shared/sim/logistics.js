@@ -52,6 +52,29 @@ const AGV_CFG = {
   fork: { speed: 1.35, loaded: 0.95, len: 2.0 },
   forklift: { speed: 1.7, loaded: 1.1, len: 2.4 },
 };
+// Huella real de cada vehículo en planta (ejes locales: x hacia delante) + margen de seguridad.
+// [atrás, delante, medio ancho] en metros; coincide con los modelos 3D.
+const FOOTPRINT = { lift: [-1.12, 1.12, 0.65], fork: [-1.05, 1.2, 0.58], forklift: [-1.1, 1.4, 0.62] };
+const SAFETY = 0.12;
+function footprint(type, x, z, h) {
+  const [x0, x1, hw] = FOOTPRINT[type] || FOOTPRINT.fork;
+  const c = Math.cos(h), s = Math.sin(h), m = SAFETY / 2;
+  return [[x0 - m, -hw - m], [x1 + m, -hw - m], [x1 + m, hw + m], [x0 - m, hw + m]]
+    .map(([u, v]) => [x + u * c + v * s, z - u * s + v * c]);
+}
+/** Separating Axis Theorem entre dos rectángulos orientados. */
+function overlap(P, Q) {
+  for (const poly of [P, Q]) for (let i = 0; i < 4; i++) {
+    const [x1, z1] = poly[i], [x2, z2] = poly[(i + 1) % 4];
+    const nx = z1 - z2, nz = x2 - x1;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const [x, z] of P) { const d = x * nx + z * nz; if (d < a0) a0 = d; if (d > a1) a1 = d; }
+    for (const [x, z] of Q) { const d = x * nx + z * nz; if (d < b0) b0 = d; if (d > b1) b1 = d; }
+    if (a1 <= b0 || b1 <= a0) return false;
+  }
+  return true;
+}
+export { footprint, overlap, FOOTPRINT };
 
 let palletSeq = 1;
 const newPallet = (index) => ({ index, present: true, items: [], key: null, orderId: null, wrap: 0, ready: false, closing: false, reserved: false, respawn: 0, readyAt: 0 });
@@ -543,12 +566,12 @@ export class Logistics {
   /** Pasos para ir a un puerto: ruta A* hasta la aproximación, orientarse y entrar recto. */
   toPort(key) {
     const p = this.port(key);
-    if (p.approach > 0) return [{ kind: 'goto', x: p.ax, z: p.az }, { kind: 'face', h: p.h }, { kind: 'straight', x: p.x, z: p.z, port: key }];
+    if (p.approach > 0) return [{ kind: 'goto', x: p.ax, z: p.az, lane: key }, { kind: 'face', h: p.h }, { kind: 'straight', x: p.x, z: p.z, port: key }];
     return [{ kind: 'goto', x: p.x, z: p.z }, { kind: 'face', h: p.h, port: key }];
   }
   leavePort(key) {
     const p = this.port(key);
-    return p.approach > 0 ? [{ kind: 'straight', x: p.ax, z: p.az, reverse: true, leave: true }] : [{ kind: 'call', fn: (a) => { a.atPort = null; } }];
+    return p.approach > 0 ? [{ kind: 'straight', x: p.ax, z: p.az, reverse: true, leave: true, lane: key }] : [{ kind: 'call', fn: (a) => { a.atPort = null; } }];
   }
   act(kind, dur, handoff, extra = {}) { return { kind: 'act', act: kind, dur, handoff, ...extra }; }
 
@@ -686,6 +709,8 @@ export class Logistics {
     if (!a.steps.length) {
       a.state = 'IDLE'; a.wait = null; a.atPort = atHome ? a.homePort : null;
       if (!a.charging) this.dispatch(a);
+      // salir del cargador marcha atrás y en recto hasta el pasillo antes de girar
+      if (a.steps.length && atHome && this.port(a.homePort).approach > 0 && !a.steps[0].leave) a.steps.unshift(...this.leavePort(a.homePort));
       if (!a.steps.length) { a.mission = atHome ? (a.battery < 99 ? 'En base · cargando' : 'En base') : a.mission; return; }
     }
     const s = a.steps[0];
@@ -697,7 +722,11 @@ export class Logistics {
     if (s.kind === 'face') {
       a.state = 'MOVING';
       const e = angDiff(s.h, a.h);
-      if (Math.abs(e) > 0.02) { a.h += Math.sign(e) * Math.min(Math.abs(e), dt * 1.6); return; }
+      if (Math.abs(e) > 0.02) {
+        const r = this.turn(a, s.h, dt * 1.6, s);
+        if (r) return this.waitFor(a, r, dt, s);
+        return;
+      }
       a.h = s.h; a.steps.shift();
       if (s.port) a.atPort = s.port;
       return;
@@ -732,16 +761,24 @@ export class Logistics {
         const b = this.blocker(a, dx / (d || 1), dz / (d || 1));
         if (b) return this.waitFor(a, b, dt, s);
       }
-      a.waitT = 0; a.wait = null;
       const step = Math.min(d, dt * speed * 0.6);
-      if (d > 1e-4) { a.x += (dx / d) * step; a.z += (dz / d) * step; }
-      if (d - step < 0.01) { a.x = s.x; a.z = s.z; a.steps.shift(); if (s.port) a.atPort = s.port; if (s.leave) a.atPort = null; }
+      if (d > 1e-4) {
+        const hb = this.hardBlock(a, a.x + (dx / d) * step, a.z + (dz / d) * step, a.h);
+        if (hb) return this.waitFor(a, hb, dt, s);
+        a.x += (dx / d) * step; a.z += (dz / d) * step;
+      }
+      a.waitT = 0; a.wait = null;
+      if (d - step < 0.01) {
+        a.x = s.x; a.z = s.z; a.steps.shift(); if (s.port) a.atPort = s.port; if (s.leave) a.atPort = null;
+        if (s.leave && s.lane && this.locks[`lane:${s.lane}`] === a.id) delete this.locks[`lane:${s.lane}`];
+      }
       return;
     }
 
     if (s.kind === 'goto') {
       if (!s.path || s.replan) {
-        const extra = s.replan ? this.othersDiscs(a) : null;
+        // los vehículos aparcados son obstáculos desde el primer plan; al replanificar, todos
+        const extra = this.othersDiscs(a, !s.replan);
         let path = w.plant.nav.findPath(a.x, a.z, s.x, s.z, extra);
         if (!path && extra) path = w.plant.nav.findPath(a.x, a.z, s.x, s.z);
         s.replan = false;
@@ -750,13 +787,26 @@ export class Logistics {
         a.path = path;
       }
       a.state = 'MOVING';
+      // carril de entrada a un puesto: uno cada vez (el que sale marcha atrás no se cruza con el que entra)
+      if (s.lane) {
+        const lk = `lane:${s.lane}`, holder = this.locks[lk];
+        if (holder && holder !== a.id && Math.hypot(s.x - a.x, s.z - a.z) < 5.5) {
+          a.state = 'WAIT'; a.wait = `Esperando acceso (${holder})`; a.waitFor = holder; a.waitT += dt; return;
+        }
+        if (s.i >= s.path.length) this.locks[lk] = a.id;
+      }
       if (s.i >= s.path.length) { a.steps.shift(); a.path = null; return; }
       const [tx, tz] = s.path[s.i];
       const dx = tx - a.x, dz = tz - a.z, d = Math.hypot(dx, dz);
       if (d < 0.02) { s.i++; return; }
       const hd = Math.atan2(-dz, dx);
       const e = angDiff(hd, a.h);
-      if (Math.abs(e) > 0.06) { a.h += Math.sign(e) * Math.min(Math.abs(e), dt * 1.8); return; }
+      if (Math.abs(e) > 0.06) {
+        const r = this.turn(a, hd, dt * 1.8, s);
+        if (r) return this.waitFor(a, r, dt, s);
+        return;
+      }
+      if (this.hardBlock(a, a.x, a.z, hd)) { const hb = this.hardBlock(a, a.x, a.z, hd); return this.waitFor(a, hb, dt, s); }
       a.h = hd;
       // área exclusiva (pasillo del almacén)
       const look = Math.min(2.5, d);
@@ -765,7 +815,13 @@ export class Logistics {
         const inside = (x, z) => x > x0 && x < x1 && z > z0 && z < z1;
         const k = ex.zone;
         if (inside(a.x + (dx / d) * look, a.z + (dz / d) * look) || inside(a.x, a.z)) {
-          if (this.locks[k] && this.locks[k] !== a.id) { a.state = 'WAIT'; a.wait = `Esperando pasillo (${this.locks[k]})`; return; }
+          if (this.locks[k] && this.locks[k] !== a.id) {
+            const holder = this.agvs.find((o) => o.id === this.locks[k]);
+            a.state = 'WAIT'; a.wait = `Esperando pasillo (${this.locks[k]})`; a.waitFor = holder?.id; a.waitT += dt;
+            // si quien tiene el pasillo está esperando a este vehículo, este se aparta
+            if (holder && holder.waitFor === a.id && a.waitT > 3 && this.backOff(a, holder)) a.waitT = 0;
+            return;
+          }
           this.locks[k] = a.id;
         } else if (this.locks[k] === a.id && !inside(a.x, a.z)) delete this.locks[k];
       }
@@ -773,9 +829,11 @@ export class Logistics {
         const b = this.blocker(a, dx / d, dz / d);
         if (b) return this.waitFor(a, b, dt, s);
       }
+      const step = Math.min(d, dt * speed);
+      const hb = this.hardBlock(a, a.x + (dx / d) * step, a.z + (dz / d) * step, a.h);
+      if (hb) return this.waitFor(a, hb, dt, s);
       if (a.waitT > 4) this.log('info', `Tráfico: ${a.id} cedió el paso a ${a.waitFor}`);
       a.waitT = 0; a.wait = null; a.waitFor = null;
-      const step = Math.min(d, dt * speed);
       a.x += (dx / d) * step; a.z += (dz / d) * step;
       a.travel += step;
       if (d - step < 0.01) s.i++;
@@ -785,6 +843,50 @@ export class Logistics {
         if (this.locks[ex.zone] === a.id && !(a.x > x0 - 0.5 && a.x < x1 + 0.5 && a.z > z0 - 0.5 && a.z < z1 + 0.5)) delete this.locks[ex.zone];
       }
     }
+  }
+
+  /**
+   * Comprobación dura anticolisión: ¿la pose (x, z, h) de `a` pisaría la huella de otro
+   * vehículo? Se aplica siempre (también en paso forzado), así que nunca se solapan.
+   * Si ya estaban solapados (estado antiguo), se permite el movimiento que los separa.
+   */
+  hardBlock(a, x, z, h) {
+    const P = footprint(a.type, x, z, h);
+    for (const o of this.agvs) {
+      if (o === a || Math.hypot(o.x - x, o.z - z) > 3.6) continue;
+      const Q = footprint(o.type, o.x, o.z, o.h);
+      if (!overlap(P, Q)) continue;
+      const now = overlap(footprint(a.type, a.x, a.z, a.h), Q);
+      if (now && Math.hypot(o.x - x, o.z - z) > Math.hypot(o.x - a.x, o.z - a.z) + 1e-6) continue;
+      return o;
+    }
+    return null;
+  }
+
+  /** Giro en el sitio sin barrer a otro vehículo: si el giro corto choca, gira por el otro lado. */
+  turn(a, target, maxStep, s) {
+    const e = angDiff(target, a.h);
+    const dir = s.spin || Math.sign(e);
+    const nh = a.h + dir * (s.spin ? maxStep : Math.min(Math.abs(e), maxStep));
+    const hb = this.hardBlock(a, a.x, a.z, nh);
+    if (!hb) { a.h = nh; if (s.spin && Math.abs(angDiff(target, a.h)) <= maxStep) s.spin = 0; return null; }
+    if (!s.spin) { const alt = a.h - dir * maxStep; if (!this.hardBlock(a, a.x, a.z, alt)) { s.spin = -dir; a.h = alt; return null; } }
+    s.spin = 0;
+    return hb;
+  }
+
+  /** Atasco frente a frente: el de menor prioridad retrocede un poco si tiene sitio. */
+  backOff(a, b) {
+    let x, z, ok = false;
+    for (const back of [3, 2.2, 1.4]) {
+      x = a.x - Math.cos(a.h) * back; z = a.z + Math.sin(a.h) * back;
+      if (!this.hardBlock(a, x, z, a.h) && this.w.plant.nav.isFree(x, z) && this.w.plant.nav.isFree(a.x - Math.cos(a.h) * back / 2, a.z + Math.sin(a.h) * back / 2)) { ok = true; break; }
+    }
+    if (!ok) return false;
+    a.steps.unshift({ kind: 'straight', x, z, reverse: true });
+    const s = a.steps[1]; if (s?.kind === 'goto') { s.replan = true; s.path = null; }
+    this.log('info', `Tráfico: ${a.id} retrocede para dejar paso a ${b.id}`);
+    return true;
   }
 
   /** Otro AGV delante en la dirección de avance (dx, dz). */
@@ -804,9 +906,15 @@ export class Logistics {
     return null;
   }
 
-  othersDiscs(a) {
+  othersDiscs(a, parkedOnly = false) {
     const set = new Set();
-    for (const o of this.agvs) if (o !== a) for (const c of this.w.plant.nav.disc(o.x, o.z, 2.3)) set.add(c);
+    for (const o of this.agvs) {
+      if (o === a) continue;
+      if (parkedOnly && !(o.state === 'IDLE' && !o.steps.length)) continue;
+      // no encerrar al propio vehículo: si ya está dentro del disco, se usa uno menor
+      const r = Math.min(2.3, Math.max(1.3, Math.hypot(o.x - a.x, o.z - a.z) - 0.6));
+      for (const c of this.w.plant.nav.disc(o.x, o.z, r)) set.add(c);
+    }
     return set;
   }
 
@@ -819,7 +927,9 @@ export class Logistics {
     if (step.kind === 'goto' && a.waitT > 1.5 && (bStill || (mutual && lower) || a.waitT > 10) && !(step.lastReplan > a.waitT - 3 && step.lastReplan <= a.waitT)) {
       step.replan = true; step.lastReplan = a.waitT;
     }
+    if (a.waitT > 20 && ((mutual && lower) || bStill) && step.kind !== 'act' && this.backOff(a, b)) { a.waitT = 0; return; }
     if (a.waitT > 45) {
+      // paso forzado: ignora la cortesía de distancia, pero la huella sigue protegida (hardBlock)
       a.ghost = 6; a.waitT = 0;
       this.log('warn', `Supervisión de tráfico: paso forzado de ${a.id} junto a ${b.id}`);
     }
@@ -987,6 +1097,7 @@ export class Logistics {
     for (const s of this.sec) if (s && s.reserved === f.id) delete s.reserved;
     for (const k of Object.keys(this.secRes)) if (this.secRes[k] === f.id) delete this.secRes[k];
     this.w.staff.cancelTaskByRef(job.ref);
+    for (const k of Object.keys(this.locks)) if (k.startsWith('lane:') && this.locks[k] === f.id && !f.atPort) delete this.locks[k];
     this.log('warn', `Carretilla: tarea anulada (${why})`);
     f.job = null; f.steps = [];
   }
