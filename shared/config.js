@@ -7,7 +7,9 @@ export const HALL = { x0: -68, x1: 68, z0: -30, z1: 30, h: 12 };
 
 /** Reloj: la simulación empieza el día 1 a las 06:00. */
 export const T0 = 6 * 3600;
-export const SIM_SPEEDS = [1, 5, 20, 60, 300, 600];
+export const SIM_SPEEDS = [1, 2, 5, 20, 60, 300, 600];
+// Velocidad al arrancar: tiempo real, para que el 3D se vea a ritmo natural
+export const DEFAULT_SIM_SPEED = 1;
 
 // ── Especies de madera ───────────────────────────────────────────────────────
 // log: precio base por tronco (≈ 0,6 m³) · factor: multiplicador del precio de venta
