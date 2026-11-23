@@ -223,11 +223,12 @@ export class Staff {
     const w = this.w;
     this.recalcPosts();
     // trabajadores simulados: hacen las tareas pendientes de su función
-    if (w.settings.autoWorkers) {
+    if (w.settings.autoWorkers || w.settings.autoMode) {
       for (const t of this.tasks) {
         if (t.status !== 'PENDIENTE') continue;
-        if (t.type === 'OFERTA' && !w.settings.autoSales) continue;
-        if (w.t - t.createdAt < (AUTO_DELAY[t.type] || 5) * 60) continue;
+        if (t.type === 'OFERTA' && (!w.settings.autoSales || w.settings.autoMode)) continue;   // en automático las decide el piloto
+        // en modo automático cada tarea se hace en cuanto hay alguien de esa función (1 min)
+        if (w.t - t.createdAt < (w.settings.autoMode ? 1 : AUTO_DELAY[t.type] || 5) * 60) continue;
         const u = this.crew().find((p) => p.role === t.role);
         if (!u) continue;
         if (t.type === 'OFERTA') {

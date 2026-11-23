@@ -504,7 +504,7 @@ export class Logistics {
     const T = this.truck, w = this.w;
     T.t += dt;
     if (T.state === 'DOCKED') {
-      const loading = this.agvs.some((a) => a.mission?.startsWith('Palé → camión') || a.atPort === 'DOCK.load');
+      const loading = this.truckLoading();
       const full = T.pallets.length >= 10;
       const nothingMore = !this.shippable().length && !loading && w.t - T.lastLoad > 600;
       if (T.pallets.length && (full || nothingMore) && !T.taskOpen) {
@@ -521,9 +521,14 @@ export class Logistics {
       if (T.t >= 12) { T.state = 'DOCKED'; T.x = 0; this.log('info', 'Expedición: camión vacío atracado en el muelle'); }
     }
   }
+  /** ¿Hay un AGV-D de camino al camión (o yendo a por un palé para él)? */
+  truckLoading() {
+    return this.agvs.some((a) => a.id === 'AGV-D' && (a.steps.length > 0 || a.load)) || Object.values(this.slotRes).includes('AGV-D');
+  }
   dispatchTruck(byName) {
     const T = this.truck;
     if (T.state !== 'DOCKED' || !T.pallets.length) return false;
+    if (this.truckLoading()) return false;       // no salir con un palé a medio cargar
     T.state = 'LEAVING'; T.t = 0; T.taskOpen = false;
     this.counters.trucks++;
     this.w.shipPallets(T.pallets, byName);

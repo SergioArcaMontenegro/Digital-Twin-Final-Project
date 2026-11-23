@@ -16,12 +16,13 @@ import {
   useToast, useAct, Toast, LoginForm, Bar, Chip, productLabel, ORDER_TONE, ORDER_NAME, LineChart, Empty, ConnBadge,
 } from '../ui/common.jsx';
 import { Madera, Mejoras, Escenarios, Trazabilidad, Pregunta } from './WoodTabs.jsx';
+import { Automatico } from './AutoTab.jsx';
 import '../ui/apps.css';
 
 const api = connect({ want: ['state'], app: 'admin' });
 
 const TABS = [
-  ['resumen', 'Resumen', '◧'], ['pedidos', 'Pedidos', '✉'], ['plan', 'Producción', '⚙'], ['compras', 'Compras y stock', '🪵'],
+  ['resumen', 'Resumen', '◧'], ['auto', 'Modo automático', '⟳'], ['pedidos', 'Pedidos', '✉'], ['plan', 'Producción', '⚙'], ['compras', 'Compras y stock', '🪵'],
   ['plantilla', 'Plantilla', '👷'], ['robots', 'Robots y gemelo', '🦾'], ['madera', 'Madera y humedad', '💧'], ['mejoras', 'Mejoras de distribución', '⇄'],
   ['escenarios', 'Crisis y máquina del tiempo', '⏳'], ['trazabilidad', 'Trazabilidad', '▦'], ['pregunta', 'Pregúntale a la planta', '?'],
   ['sim', 'Simulación', '⏱'], ['registro', 'Registro', '☰'],
@@ -47,6 +48,7 @@ export default function Admin() {
         {TABS.map(([id, name, icon]) => (
           <button key={id} className={`nav ${tab === id ? 'on' : ''}`} onClick={() => go(id)}>
             <span className="ico">{icon}</span>{name}
+            {id === 'auto' && <em className={`badge ${st.settings.autoMode ? 'on' : 'off'}`}>{st.settings.autoMode ? 'ON' : 'OFF'}</em>}
             {id === 'pedidos' && pending > 0 && <em className="badge">{pending}</em>}
             {id === 'resumen' && alerts > 0 && <em className="badge err">{alerts}</em>}
             {id === 'robots' && st.recommendation?.status === 'PENDIENTE' && <em className="badge">1</em>}
@@ -66,11 +68,13 @@ export default function Admin() {
           <h1>{TABS.find((t) => t[0] === tab)?.[1]}</h1>
           <span className="muted">{fmtClock(st.t)} · turno de {SHIFTS[st.shift].name.toLowerCase()} · {st.running ? `×${st.speed}` : 'en pausa'}</span>
           <span className="spacer" />
+          <button className={`chip-btn ${st.settings.autoMode ? 'on' : ''}`} title="Modo automático" onClick={() => go('auto')}>{st.settings.autoMode ? '⟳ Automático' : 'Manual'}</button>
           <b className={st.eco.cash < 0 ? 'err' : ''}>Caja {fmtEur(st.eco.cash)}</b>
           <ConnBadge />
         </header>
         <div className="content">
           {tab === 'resumen' && <Resumen st={st} go={go} />}
+          {tab === 'auto' && <Automatico st={st} act={act} />}
           {tab === 'pedidos' && <Pedidos st={st} act={act} />}
           {tab === 'plan' && <Plan st={st} act={act} />}
           {tab === 'compras' && <Compras st={st} act={act} />}
@@ -196,13 +200,14 @@ function Pedidos({ st, act }) {
       <section className="card span2">
         <div className="row"><h2>Pedidos</h2><span className="spacer" /><div className="seg">{['abiertos', 'cerrados'].map((f) => <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{f}</button>)}</div></div>
         <table className="tbl">
-          <thead><tr><th>Pedido</th><th>Cliente</th><th>Producto</th><th>Estado</th><th>Avance</th><th>Entrega</th><th className="num">Importe</th></tr></thead>
+          <thead><tr><th>Pedido</th><th>Cliente</th><th>Producto</th><th>Estado</th><th>Avance</th><th>Entrega</th>{st.auto?.view && <th>Listo previsto</th>}<th className="num">Importe</th></tr></thead>
           <tbody>{(filter === 'abiertos' ? open : done).map((o) => (
             <tr key={o.id}>
               <td><b>{o.id}</b></td><td>{o.client}</td><td>{PRODUCTS[o.product].icon} {productLabel(o)}</td>
               <td><Chip tone={ORDER_TONE[o.status]}>{ORDER_NAME[o.status]}</Chip>{o.late ? <Chip tone="err">con retraso</Chip> : null}</td>
               <td style={{ minWidth: 140 }}><Bar v={o.produced} max={o.qty} /><span className="muted small">{o.produced}/{o.qty} fabricadas · {o.shipped} enviadas{o.allocated ? ` · ${o.allocated} de stock` : ''}</span></td>
               <td>{o.status === 'ENVIADO' ? <span className="muted">{fmtClock(o.deliveredAt)}</span> : ['RECHAZADO', 'CADUCADA'].includes(o.status) ? '—' : dueText(st.t, o.due)}</td>
+              {st.auto?.view && <td>{(() => { const eta = st.auto.view.orderEta?.[o.id]; if (!eta || ['ENVIADO', 'RECHAZADO', 'CADUCADA'].includes(o.status)) return '—'; return <span className={eta > o.due ? 'err' : eta > o.due - 3600 ? 'warn' : 'ok'}>{eta <= st.t + 60 ? 'ya' : fmtClock(eta)}</span>; })()}</td>}
               <td className="num">{fmtEur(o.revenue || o.qty * o.unitPrice)}</td>
             </tr>
           ))}</tbody>
@@ -246,6 +251,7 @@ function Plan({ st, act }) {
     <div className="grid">
       <section className="card span2">
         <h2>Plan de fabricación</h2>
+        {st.settings.autoMode && <p className="info small">⟳ Modo automático activo: el sistema reordena este plan cada minuto (fecha de entrega, madera disponible y especie).</p>}
         <p className="muted small">La línea fabrica en este orden la primera orden para la que haya madera seca de su especie en la cepilladora. Cada orden decide a qué se destina la madera (tablones, sillas, mesas, estanterías), el acabado y por qué estaciones pasa.</p>
         <table className="tbl">
           <thead><tr><th /><th>Orden</th><th>Producto</th><th>Destino</th><th>Ruta</th><th>Acabado</th><th>Avance</th><th /></tr></thead>

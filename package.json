@@ -7,7 +7,7 @@
     "dev": "node server/index.mjs --dev",
     "dev:vite": "vite",
     "start": "node server/index.mjs",
-    "test": "node tests/layout-test.mjs && node tests/ik-test.mjs && node tests/hub-test.mjs && node tests/layout-sim-test.mjs && node tests/twin-week-test.mjs 3 && node tests/qr-test.mjs && node tests/nodered-flow-test.mjs && node tests/jobs-test.mjs && node tests/wood-week-test.mjs 2 1,2",
+    "test": "node tests/layout-test.mjs && node tests/ik-test.mjs && node tests/hub-test.mjs && node tests/layout-sim-test.mjs && node tests/twin-week-test.mjs 3 && node tests/auto-test.mjs 2 && node tests/qr-test.mjs && node tests/nodered-flow-test.mjs && node tests/jobs-test.mjs && node tests/wood-week-test.mjs 2 1,2",
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",

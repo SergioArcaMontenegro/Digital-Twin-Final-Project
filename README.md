@@ -122,6 +122,24 @@ afecta al ciclo, al calor y al desgaste.
 escáner de seguridad (se detienen si hay otro delante), replanificación si se bloquean,
 pasillo del almacén exclusivo y supervisión de tráfico. Batería y carga en su base.
 
+## Modo automático
+
+Interruptor en **Administración → Modo automático** (también el botón «AUTO» del visor 3D).
+Activado, la propia planta coordina todo y explica cada decisión en un registro:
+
+| Área | Qué hace |
+|---|---|
+| Pedidos | Proyecta cuándo estaría listo cada pedido nuevo (stock libre, carga de la línea, madera) y lo acepta solo si llega a tiempo, no retrasa otros pedidos y deja margen. |
+| Producción | Cada minuto reordena el plan: entrega más próxima, adelantando lo que ya tiene madera seca y agrupando especies si no hay riesgo de retraso. |
+| Compras y recepciones | Calcula a qué hora estará seca cada tabla (camión → cola de descarga, única zona → sierra → secadero → cepilladora) y compra justo a tiempo, con colchón en el patio y aprovechando precios bajos; nunca por encima de la capacidad del patio. |
+| Máquinas | Fija el takt según la carga y pone cada robot a la velocidad mínima que mantiene su celda dentro del takt (menos calor y desgaste); frena los calientes o desgastados; aprueba la decisión de turno del gemelo. |
+| Logística | Las tareas de patio y muelle se hacen al momento; el camión sale antes si un pedido no llegaría a tiempo (nunca con un palé a medio cargar). |
+| Plantilla y stock | Lleva a su puesto a quien esté fuera de él, equilibra turnos (si una función tiene a 2 en un turno y a nadie en otro) y fabrica para stock si la línea se va a quedar sin trabajo. |
+
+Resultado de `tests/auto-test.mjs` (2 días, mismas condiciones): automático ≈ 127 500 € de
+caja y 86 pedidos enviados, todos a tiempo; manual ≈ 89 000 € y 75 pedidos, con 4 ofertas
+caducadas sin respuesta.
+
 ## La madera está viva (gemelo de la madera)
 
 Todo está en `shared/sim/wood.js`, `shared/climate.js` y los enganches de `shared/sim/logistics.js`.
