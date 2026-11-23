@@ -110,9 +110,10 @@ export class Economy {
       }
     }
     // compras automáticas de troncos
-    if (w.settings.autoBuy && t >= this.nextAutoBuy) { this.nextAutoBuy = t + 900; this.autoBuy(); }
+    // (en modo automático compras y stock los decide el piloto automático)
+    if (w.settings.autoBuy && !w.settings.autoMode && t >= this.nextAutoBuy) { this.nextAutoBuy = t + 900; this.autoBuy(); }
     // fabricación para stock cuando el plan se queda corto
-    if (w.settings.autoStock && t >= (this.nextStock || 0)) { this.nextStock = t + 600; this.autoStock(); }
+    if (w.settings.autoStock && !w.settings.autoMode && t >= (this.nextStock || 0)) { this.nextStock = t + 600; this.autoStock(); }
   }
 
   // ── Mercado y compras ─────────────────────────────────────────────────────

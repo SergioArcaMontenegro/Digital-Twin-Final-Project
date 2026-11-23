@@ -262,10 +262,23 @@ function MaintHome({ st }) {
     </section>
   );
 }
+function AutoCard({ st, areas }) {
+  if (!st.settings?.autoMode) return null;
+  const d = (st.auto?.decisions || []).filter((x) => !areas || areas.includes(x.area)).slice(0, 3);
+  return (
+    <section className="card auto-card">
+      <h2>⟳ Modo automático activo</h2>
+      <p className="small">La planta coordina sola pedidos, plan, compras, máquinas y logística. Tus tareas siguen apareciendo aquí; si no las haces, se hacen al minuto.</p>
+      {d.map((x, i) => <p key={i} className="small"><b>{fmtClock(x.t, false)} · {x.area}</b> {x.text}</p>)}
+    </section>
+  );
+}
+
 function BossHome({ st, act }) {
   const rec = st.recommendation;
   return (
     <>
+      <AutoCard st={st} />
       <CurrentWork st={st} />
       <section className="card">
         <h2>Puestos del turno</h2>
@@ -290,6 +303,7 @@ function SalesHome({ st }) {
   const backlog = st.plan.reduce((a, p) => a + Math.max(0, p.qty - p.done), 0);
   return (
     <>
+      <AutoCard st={st} areas={['Pedidos', 'Stock']} />
       <section className="card">
         <h2>Cartera</h2>
         <div className="kv"><span>Ofertas por responder</span><b className={offers.length ? 'warn' : ''}>{offers.length}</b></div>

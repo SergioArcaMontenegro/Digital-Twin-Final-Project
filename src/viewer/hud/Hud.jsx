@@ -7,7 +7,7 @@ import { useNet, live } from '../../net/client.js';
 import { useUI } from '../ui.js';
 import { CrisisBanner, AirChip, AskBubble } from './WoodHud.jsx';
 
-const EV_CLASS = { err: 'err', warn: 'warn', ok: 'ok', twin: 'info', plc: 'info', info: '' };
+const EV_CLASS = { err: 'err', warn: 'warn', ok: 'ok', twin: 'info', plc: 'info', info: '', auto: 'auto' };
 
 function useToast() {
   const [msg, setMsg] = useState(null);
@@ -72,6 +72,10 @@ function TopBar({ api, toast }) {
         </div>
       )}
       <div className="group">
+        <button className={`auto-chip ${hud.auto ? 'on' : ''}`} title={hud.auto ? `Modo automático activo${hud.autoLast ? ` · última decisión: ${hud.autoLast.text}` : ''}` : 'Modo manual'}
+          onClick={() => (isAdmin ? act('setSetting', { key: 'autoMode', value: !hud.auto }) : setLogin('Para cambiar el modo automático hace falta el usuario de gerencia.'))}>
+          {hud.auto ? '⟳ AUTO' : 'MANUAL'}
+        </button>
         <label className="switch"><input type="checkbox" checked={showLabels} onChange={() => useUI.getState().toggleLabels()} /><span>Etiquetas</span></label>
         {!edit && <button className="btn" onClick={startEdit}>✥ Editar planta</button>}
         <a className="btn icon" href="/" title="Inicio">⌂</a>
@@ -251,7 +255,20 @@ function RightPanel({ api, toast }) {
       {isRobot ? <RobotDetail id={sel} api={api} toast={toast} /> : isAgv ? <AgvDetail id={sel} /> : <LineOverview />}
       {sel && <button className="btn small" onClick={() => useUI.getState().select(null)}>Cerrar detalle</button>}
       <Twin />
+      <AutoPanel />
     </aside>
+  );
+}
+
+function AutoPanel() {
+  const st = useNet((s) => s.state);
+  if (!st?.settings?.autoMode) return null;
+  const d = st.auto?.decisions?.slice(0, 5) || [];
+  return (
+    <section>
+      <h2>Modo automático <span className="chip ok">activo</span></h2>
+      {d.length ? d.map((x, i) => <p key={i} className="small"><b>{fmtClock(x.t, false)} · {x.area}</b> {x.text}</p>) : <p className="muted small">Coordinando pedidos, plan, compras, máquinas, logística y plantilla…</p>}
+    </section>
   );
 }
 

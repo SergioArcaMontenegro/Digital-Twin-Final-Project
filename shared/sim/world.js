@@ -20,6 +20,7 @@ import { Twin } from './twin.js';
 import { Logistics } from './logistics.js';
 import { Economy } from './economy.js';
 import { Wood } from './wood.js';
+import { Autopilot } from './autopilot.js';
 
 export const DEFAULT_SETTINGS = {
   pace: 60,               // takt mínimo de la línea (s)
@@ -31,6 +32,7 @@ export const DEFAULT_SETTINGS = {
   autoStock: true,        // fabricar para stock mínimo si no hay pedidos
   kilnTime: 3600,         // s de secado por pila
   cepTime: CEP_TIME,      // s por unidad en la cepilladora
+  autoMode: true,         // MODO AUTOMÁTICO: la planta coordina pedidos, plan, compras, máquinas, logística y plantilla
   fefo: true,             // wood twin: FEFO, sprinkler and dry-store proposals
 };
 
@@ -247,6 +249,7 @@ export class World {
     this.suggestions = s.suggestions || null;
     this.forks = null;
     this.line = new Line(this, s.line);
+    this.auto = new Autopilot(this, s.auto);
     this.acc = 0;
     this.lastHour = Math.floor(this.t / 3600);
     this.recAt = s.recAt ?? (saved ? null : this.t + 15 * 60);
@@ -311,6 +314,7 @@ export class World {
       this.twin.step(a);
       this.eco.step(a);
       this.staff.step(a);
+      this.auto.step();
       const anyFault = Object.values(this.twin.robots).some((r) => r.status === 'FAULT');
       this.kpi.sinceStop = anyFault ? 0 : this.kpi.sinceStop + a;
     }
@@ -494,7 +498,8 @@ export class World {
       openOrders: E.orders.filter((o) => ['ACEPTADO', 'EN_PRODUCCION', 'LISTO'].includes(o.status)).length,
       offers: E.orders.filter((o) => o.status === 'OFERTA').length,
       tasks: this.staff.tasks.filter((t) => t.status === 'PENDIENTE').length,
-      rec: this.twin.recommendation?.status || null, twin: this.settings.twinEnabled,
+      rec: this.twin.recommendation?.status || null, twin: this.settings.twinEnabled, auto: !!this.settings.autoMode,
+      autoLast: this.settings.autoMode ? this.auto.decisions[0] || null : null,
       crisis: this.wood.crisis ? { type: this.wood.crisis.type, name: this.wood.crisis.name } : null,
       air: (({ tExt, hrExt, emcExt, emcCov, src, rain }) => ({ tExt, hrExt, emcExt, emcCov, src, rain }))(this.wood.air()),
       biomass: +this.wood.biomass.silo.toFixed(1),
@@ -518,7 +523,7 @@ export class World {
       purchases: E.purchases.slice(-20),
       tasks: this.staff.tasks.slice(-80), incidents: this.staff.incidents.slice(0, 40), users: this.staff.publicUsers(), posts: this.staff.posts,
       userStats: this.staff.stats, zoneCount: this.zoneCount, shiftKey: shiftKey(this.t), shift: currentShift(this.t),
-      kpi: this.kpi, events: this.events.slice(0, 80), recommendation: this.twin.recommendation, robots: this.twin.snapshotRobots(),
+      kpi: this.kpi, events: this.events.slice(0, 80), recommendation: this.twin.recommendation, robots: this.twin.snapshotRobots(), auto: this.auto.snapshot(),
       evaluation: this.twin.evaluate(),
       line: { blocked: this.line.blocked, phase: this.line.phase, lastCycle: this.line.lastCycle, avgCycle: this.line.snapshot().avgCycle, trays: this.line.slots.filter(Boolean).length, stopSec: this.line.stopSec },
       stock: Object.values(stock), yard: L.yard, dryPad: L.dryPad, greenPad: L.greenPad,
@@ -537,7 +542,7 @@ export class World {
       v: 2, seed: this.seed, rngState: this.rngState, t: this.t, speed: this.speed, running: this.running, settings: this.settings,
       placements: this.placements, layoutVersion: this.layoutVersion, events: this.events.slice(0, 120), kpi: this.kpi, zoneCount: this.zoneCount, recAt: this.recAt,
       staff: this.staff.serialize(), twin: this.twin.serialize(), logistics: this.logistics.serialize(), eco: this.eco.serialize(), line: this.line.serialize(),
-      wood: this.wood.serialize(), suggestions: this.suggestions?.status === 'LISTO' ? this.suggestions : null,
+      wood: this.wood.serialize(), auto: this.auto.serialize(), suggestions: this.suggestions?.status === 'LISTO' ? this.suggestions : null,
     };
   }
 

@@ -35,3 +35,5 @@
 .task .btn { padding: 11px 14px; font-size: 14px; flex: 1; }
 .m-body select { flex: 1; }
 .m-body .row input { flex: 1; }
+.auto-card { border-color: rgba(61,220,132,.45); background: linear-gradient(135deg, rgba(61,220,132,.10), var(--panel) 60%); }
+.auto-card h2 { color: var(--ok); }

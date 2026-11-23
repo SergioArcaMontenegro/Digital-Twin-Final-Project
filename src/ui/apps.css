@@ -152,3 +152,22 @@ input.grow { flex: 1; min-width: 0; }
 .pda-alert { background: #5a1f1b; border: 1px solid #c0392b; color: #fff; border-radius: 12px; padding: 12px; font-weight: 700; margin-bottom: 10px; animation: pulse 1s infinite alternate; }
 @keyframes pulse { from { opacity: 1; } to { opacity: .65; } }
 .life { font-variant-numeric: tabular-nums; }
+
+/* ── Modo automático ─────────────────────────────────────────── */
+.badge.on { background: var(--ok); color: #04210f; }
+.badge.off { background: #3a4450; color: var(--mut); }
+.chip-btn { font: 700 12px/1 'Segoe UI', sans-serif; letter-spacing: .4px; color: var(--mut); background: var(--panel2); border: 1px solid var(--line); border-radius: 20px; padding: 6px 11px; cursor: pointer; }
+.chip-btn.on { color: #04210f; background: var(--ok); border-color: var(--ok); }
+.auto-hero { border-left: 4px solid #3a4450; }
+.auto-hero.on { border-left-color: var(--ok); background: linear-gradient(90deg, rgba(61,220,132,.08), var(--panel) 45%); }
+.auto-hero .row { margin-top: 0; }
+.switch.big input { width: 46px; height: 25px; border-radius: 25px; }
+.switch.big input::after { width: 21px; height: 21px; }
+.switch.big input:checked::after { transform: translateX(21px); }
+.switch.big span { font-weight: 700; }
+.auto-areas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 12px 0 4px; }
+.auto-areas div { background: var(--panel2); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; }
+.auto-areas span { color: var(--mut); font-size: 12.5px; }
+.auto-log li { grid-template-columns: 112px 1fr; }
+.auto-log .chip { margin-right: 6px; }
+@media (max-width: 1000px) { .auto-areas { grid-template-columns: 1fr; } }
