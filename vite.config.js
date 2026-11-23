@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 
-// Tres aplicaciones: visor 3D (/), administración (/admin/) y app móvil (/app/).
+// Portada (/) y tres aplicaciones: visor 3D (/3d/), administración (/admin/) y app móvil (/app/).
 // En desarrollo, `npm run dev` arranca el servidor con Vite en modo middleware
 // (mismo puerto para las páginas y el WebSocket /ws).
 export default defineConfig({
@@ -21,6 +21,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
+        visor: resolve(import.meta.dirname, '3d/index.html'),
         admin: resolve(import.meta.dirname, 'admin/index.html'),
         app: resolve(import.meta.dirname, 'app/index.html'),
       },

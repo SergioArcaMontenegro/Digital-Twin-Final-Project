@@ -62,3 +62,4 @@
 .ask-answer p { margin: 4px 0; }
 .ask-answer .ask-q { color: var(--acc, #39c0ff); font-weight: 600; }
 .ask-examples { display: flex; flex-wrap: wrap; gap: 4px; }
+@media (max-width: 1500px) { .topbar .kpis .kpi:nth-child(2) { display: none; } }

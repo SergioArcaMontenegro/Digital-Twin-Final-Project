@@ -74,6 +74,7 @@ function TopBar({ api, toast }) {
       <div className="group">
         <label className="switch"><input type="checkbox" checked={showLabels} onChange={() => useUI.getState().toggleLabels()} /><span>Etiquetas</span></label>
         {!edit && <button className="btn" onClick={startEdit}>✥ Editar planta</button>}
+        <a className="btn icon" href="/" title="Inicio">⌂</a>
         <a className="btn" href="/admin/" target="_blank" rel="noreferrer">Admin</a>
         <a className="btn" href="/app/" target="_blank" rel="noreferrer">App móvil</a>
         {user ? <button className="btn ghost" title="Cerrar sesión" onClick={() => api.logout()}>{user.name.split(' ')[0]} ⎋</button>

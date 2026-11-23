@@ -104,7 +104,7 @@ const MIME = {
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png',
   '.glb': 'model/gltf-binary', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
-const APPS = ['admin', 'app'];
+const APPS = ['3d', 'admin', 'app'];
 
 function serveStatic(req, res) {
   const url = new URL(req.url, 'http://x');
@@ -123,7 +123,7 @@ function serveStatic(req, res) {
   if (!file.startsWith(DIST)) { res.writeHead(403); return res.end(); }
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
   if (!fs.existsSync(file)) {
-    // rutas de las aplicaciones: /admin/…, /app/… → su index.html
+    // rutas de las aplicaciones: /3d/…, /admin/…, /app/… → su index.html
     const app = APPS.find((a) => p === `/${a}` || p.startsWith(`/${a}/`));
     file = path.join(DIST, app || '', 'index.html');
     if (p === `/${app}`) { res.writeHead(301, { location: `/${app}/` }); return res.end(); }
@@ -147,7 +147,7 @@ if (DEV) {
   handler = (req, res) => {
     const u = new URL(req.url, 'http://x');
     if (u.pathname === '/salud' || u.pathname.startsWith('/api/') || u.pathname.startsWith('/pasaporte/')) return serveStatic(req, res);
-    // /admin y /app sin barra final → con barra (Vite sirve admin/index.html)
+    // /3d, /admin y /app sin barra final → con barra (Vite sirve admin/index.html)
     if (APPS.includes(u.pathname.slice(1))) { res.writeHead(301, { location: `${u.pathname}/` }); return res.end(); }
     vite.middlewares(req, res, () => { res.writeHead(404); res.end('No encontrado'); });
   };
@@ -189,7 +189,8 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { save(); a
 server.listen(PORT, HOST, () => {
   const ips = lanIps();
   console.log(`\nGemelo digital · planta de madera ${DEV ? '(desarrollo)' : ''}`);
-  console.log(`  Visor 3D         http://localhost:${PORT}/`);
+  console.log(`  Portada          http://localhost:${PORT}`);
+  console.log(`  Planta 3D        http://localhost:${PORT}/3d/`);
   console.log(`  Administración   http://localhost:${PORT}/admin/   (usuario de gerencia: digitaltwins)`);
   console.log(`  App móvil        http://localhost:${PORT}/app/     (usuarios creados en Administración → Plantilla)`);
   for (const ip of ips) console.log(`  En la red local  http://${ip}:${PORT}/app/`);

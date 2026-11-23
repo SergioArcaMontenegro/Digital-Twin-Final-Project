@@ -49,6 +49,7 @@ export function LoginForm({ api, title, subtitle, hint, onlyRoles }) {
         {err && <p className="err">{err}</p>}
         <button className="btn primary block" disabled={busy || !u || !p}>Entrar</button>
         {hint && <p className="muted small">{hint}</p>}
+        <a className="small" href="/">← Volver al inicio</a>
         <p className="muted small">{mode === 'local' ? 'Sin servidor: simulación local en este dispositivo.' : mode ? 'Conectado a la planta.' : 'Conectando…'}</p>
       </form>
     </div>
