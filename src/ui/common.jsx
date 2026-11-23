@@ -1,6 +1,7 @@
 // Componentes compartidos por la administración y la app móvil.
 import { useEffect, useState, useCallback } from 'react';
 import { useNet } from '../net/client.js';
+import { ArrowLeft } from 'lucide-react';
 import { PRODUCTS, SPECIES, TONES, ROLES } from '../../shared/config.js';
 
 export function useToast() {
@@ -49,7 +50,7 @@ export function LoginForm({ api, title, subtitle, hint, onlyRoles }) {
         {err && <p className="err">{err}</p>}
         <button className="btn primary block" disabled={busy || !u || !p}>Entrar</button>
         {hint && <p className="muted small">{hint}</p>}
-        <a className="small" href="/">← Volver al inicio</a>
+        <a className="small back-link" href="/"><ArrowLeft size={13} aria-hidden="true" /> Volver al inicio</a>
         <p className="muted small">{mode === 'local' ? 'Sin servidor: simulación local en este dispositivo.' : mode ? 'Conectado a la planta.' : 'Conectando…'}</p>
       </form>
     </div>

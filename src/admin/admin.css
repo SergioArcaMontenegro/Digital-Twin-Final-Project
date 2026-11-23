@@ -68,26 +68,53 @@ body.glass::after {
 .glass .sidebar::-webkit-scrollbar { width: 6px; }
 .glass .sidebar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .12); border-radius: 6px; }
 .glass .sidebar .brand { margin: 0 6px 14px; }
-.glass .nav { white-space: nowrap; }
+.glass .nav { line-height: 1.25; }
 .glass .sidebar .brand b { font-size: 15px; letter-spacing: .2px; }
 .glass .logo { box-shadow: 0 6px 22px -4px rgba(47, 107, 255, .7), inset 0 1px 0 rgba(255, 255, 255, .35); }
-.glass .nav-group {
-  font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.3px; color: rgba(154, 168, 184, .7);
-  font-weight: 700; margin: 12px 10px 4px;
+/* Secciones plegables que engloban las pestañas */
+.glass .nav-section {
+  border: 1px solid transparent; border-radius: 15px; padding: 3px; margin-top: 6px;
+  transition: background .2s, border-color .2s;
 }
-.glass .nav { border-radius: 11px; padding: 8px 10px; font-size: 13.5px; position: relative; transition: background .15s, color .15s; }
+.glass .nav-section.open { background: rgba(255, 255, 255, .035); border-color: var(--g-line); }
+.glass .nav-section.has-on { border-color: rgba(57, 192, 255, .22); background: rgba(57, 192, 255, .04); }
+.glass .nav-head {
+  font: inherit; width: 100%; display: flex; align-items: center; gap: 9px; cursor: pointer;
+  background: transparent; border: 0; border-radius: 11px; padding: 8px 10px; color: #b7c4d2;
+  font-size: 11px; font-weight: 700; letter-spacing: 1.1px; text-transform: uppercase;
+}
+.glass .nav-head:hover { background: rgba(255, 255, 255, .05); color: var(--txt); }
+.glass .nav-head span { flex: 1; text-align: left; }
+.glass .nav-head .chev { transition: transform .2s; opacity: .7; transform: rotate(-90deg); }
+.glass .nav-section.open .nav-head .chev { transform: none; }
+.glass .nav-head .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+.glass .nav-items { display: flex; flex-direction: column; gap: 1px; padding: 2px 0 3px; }
+.glass .nav .lbl-t { flex: 1; text-align: left; }
+.glass .lic { flex: none; vertical-align: -3px; }
+.glass .side-row { display: flex; gap: 6px; }
+.glass .side-row .btn { flex: 1; }
+.glass .crumb { display: flex; flex-direction: column; gap: 1px; }
+.glass .crumb > span { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--mut); font-weight: 700; }
+.glass .crumb h1 { display: flex; align-items: center; gap: 9px; }
+.glass .crumb h1 .lic { color: var(--acc); }
+.glass .chip-btn { display: inline-flex; align-items: center; gap: 6px; }
+.glass .alert-line { display: flex; gap: 8px; align-items: flex-start; }
+.glass .alert-line .lic, .glass .alert-line > svg { margin-top: 2px; flex: none; }
+.glass .link { display: inline-flex; align-items: center; gap: 3px; }
+.glass .back-link { display: inline-flex; align-items: center; gap: 5px; justify-content: center; }
+.glass .nav { border-radius: 11px; padding: 6px 9px; font-size: 13.5px; position: relative; transition: background .15s, color .15s; }
 .glass .nav:hover { background: rgba(255, 255, 255, .06); }
 .glass .nav.on {
   background: linear-gradient(90deg, rgba(57, 192, 255, .22), rgba(47, 107, 255, .10));
   box-shadow: inset 0 0 0 1px rgba(57, 192, 255, .28), 0 6px 20px -10px rgba(57, 192, 255, .6);
 }
 .glass .nav.on::before {
-  content: ''; position: absolute; left: -12px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0;
+  content: ''; position: absolute; left: -4px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0;
   background: var(--acc); box-shadow: 0 0 12px var(--acc);
 }
 .glass .nav .ico {
-  width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px;
-  background: rgba(255, 255, 255, .06); font-size: 13px;
+  width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; flex: none;
+  background: rgba(255, 255, 255, .06); color: #a9b8c8;
 }
 .glass .nav.on .ico { background: rgba(57, 192, 255, .25); color: #fff; }
 .glass .badge { box-shadow: 0 0 10px -2px currentColor; }
@@ -259,7 +286,7 @@ body.glass::after {
 @media (max-width: 1000px) {
   .glass .admin { grid-template-columns: 1fr; }
   .glass .sidebar { margin: 10px 10px 0; height: auto; position: static; border-radius: 18px; }
-  .glass .nav-group { display: none; }
+  .glass .nav-section { flex: 1 1 220px; }
   .glass .nav.on::before { display: none; }
   .glass .mainbar { margin: 10px 10px 0; flex-wrap: wrap; gap: 10px; }
   .glass .content { padding: 14px 10px 30px; }

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { PRODUCTS, SPECIES, fmtClock, fmtDur } from '../../shared/config.js';
 import { Chip, Empty, productLabel } from '../ui/common.jsx';
+import { ProductIcon } from './icons.jsx';
 
 const AREAS = ['Todas', 'Pedidos', 'Producción', 'Compras', 'Máquinas', 'Logística', 'Plantilla', 'Stock'];
 const AREA_TONE = { Pedidos: 'info', Producción: 'ok', Compras: 'warn', Máquinas: '', Logística: 'info', Plantilla: 'warn', Stock: '' };
@@ -62,7 +63,7 @@ export function Automatico({ st, act }) {
               return (
                 <tr key={x.id}>
                   <td><b>{x.id}</b></td>
-                  <td>{PRODUCTS[x.product].icon} {productLabel({ ...x, qty: x.left })}</td>
+                  <td><ProductIcon id={x.product} /> {productLabel({ ...x, qty: x.left })}</td>
                   <td>{x.orderId ? <Chip tone="info">{x.orderId}</Chip> : <Chip>stock</Chip>}</td>
                   <td className={x.ready > st.t + 60 ? 'warn' : 'ok'}>{x.short ? 'falta comprar' : rel(x.ready)}</td>
                   <td>{rel(x.start)}</td>
