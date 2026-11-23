@@ -55,8 +55,9 @@ export default function Admin() {
           </button>
         ))}
         <div className="side-foot">
-          <a className="btn block" href="/" target="_blank" rel="noreferrer">Abrir visor 3D</a>
+          <a className="btn block" href="/3d/" target="_blank" rel="noreferrer">Abrir planta 3D</a>
           <a className="btn block" href="/app/" target="_blank" rel="noreferrer">App móvil</a>
+          <a className="btn ghost block" href="/">Inicio</a>
           <button className="btn ghost block" onClick={() => api.logout()}>Cerrar sesión</button>
         </div>
       </nav>

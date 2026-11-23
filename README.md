@@ -1,11 +1,12 @@
 # Gemelo digital · Planta de transformación de madera
 
 Gemelo digital **jugable y coherente** de una fábrica de muebles de madera. Un servidor
-calcula una única planta compartida y la sirven tres aplicaciones:
+calcula una única planta compartida y la sirven tres aplicaciones. En `http://localhost:8080` una portada deja elegir a cuál entrar:
 
 | Ruta | Aplicación | Para quién |
 |---|---|---|
-| `/` | **Visor 3D** de la planta, con modo edición | Sala de control, jefe de planta |
+| `/` | **Portada**: elige App móvil, Administración o Planta 3D | Todos |
+| `/3d/` | **Planta 3D**: visor del gemelo, con modo edición | Sala de control, jefe de planta |
 | `/admin/` | **Administración**: caja, pedidos, producción, compras, plantilla, robots, madera y humedad, mejoras de distribución, crisis y máquina del tiempo, trazabilidad, «Pregúntale a la planta» | Gerencia (`digitaltwins` / `digitaltwins2026`) |
 | `/pasaporte/PL-…` | **Pasaporte del producto**: se abre con el QR del palé | Cliente final, cualquiera en la red |
 | `/app/` | **App móvil** del operario (PWA instalable) | Cada trabajador con su usuario y clave |
