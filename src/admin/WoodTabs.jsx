@@ -1,5 +1,6 @@
 // Admin tabs for the wood twin: wood, improvements, scenarios (crisis and time machine),
 // traceability and "Pregúntale a la planta".
+import { Forklift } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNet } from '../net/client.js';
 import { SPECIES, SPECIES_IDS, fmtEur, fmtClock, unitName } from '../../shared/config.js';
@@ -92,7 +93,7 @@ export function Madera({ st, act }) {
           <table className="tbl">
             <thead><tr><th>Pila</th><th>Especie</th><th>Dónde</th><th className="num">Tablas</th><th className="num">Humedad</th><th>Calidad</th><th>Vida</th></tr></thead>
             <tbody>{stacks.map((s) => (
-              <tr key={s.id}><td><b>{s.id}</b>{s.reserved ? ' 🚜' : ''}</td><td>{sp(s.species)}</td><td>{s.where}</td><td className="num">{s.boards}</td><td className="num">{n1(s.mc)} %</td>
+              <tr key={s.id}><td><b>{s.id}</b>{s.reserved ? <Forklift size={14} className="lic" aria-label="reservada por la carretilla" style={{ marginLeft: 6, verticalAlign: -2 }} /> : ''}</td><td>{sp(s.species)}</td><td>{s.where}</td><td className="num">{s.boards}</td><td className="num">{n1(s.mc)} %</td>
                 <td><Bar v={s.q} tone={s.q < 0.7 ? 'err' : s.q < 0.85 ? 'warn' : ''} /> {Math.round(s.q * 100)} %</td><td><Chip tone={lifeTone(s.life)}>{lifeText(s.life)}</Chip></td></tr>
             ))}</tbody>
           </table>

@@ -1,6 +1,8 @@
 # ── Etapa 1: compilar las tres webs (visor 3D, administración y app móvil) ───────────
 FROM node:22-alpine AS build
-WORKDIR /app
+# No compilar en /app: Vite confundiría /app/index.html (portada) con la URL /app/index.html
+# (la app móvil, carpeta app/) y la portada no se generaría.
+WORKDIR /build
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
@@ -15,7 +17,7 @@ ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
 # En ejecución solo hace falta «ws»: la simulación (shared/) no tiene dependencias
 RUN echo '{"name":"gemelo-madera-servidor","private":true,"type":"module","dependencies":{"ws":"^8.23.0"}}' > package.json \
  && npm install --omit=dev --no-audit --no-fund
-COPY --from=build /app/dist ./dist
+COPY --from=build /build/dist ./dist
 COPY server ./server
 COPY shared ./shared
 VOLUME /data

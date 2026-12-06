@@ -128,7 +128,14 @@ function serveStatic(req, res) {
     file = path.join(DIST, app || '', 'index.html');
     if (p === `/${app}`) { res.writeHead(301, { location: `/${app}/` }); return res.end(); }
   }
-  if (!fs.existsSync(file)) { res.writeHead(404); return res.end('No encontrado'); }
+  if (!fs.existsSync(file)) {
+    // dist/ antiguo o sin compilar: decirlo claro en vez de un 404 seco
+    if (!fs.existsSync(path.join(DIST, 'admin', 'index.html'))) {
+      res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
+      return res.end('La web no está compilada o la carpeta dist/ es de una versión antigua.\nEjecuta: npm install && npm run build && npm start\n(o con Docker: docker compose up --build)');
+    }
+    res.writeHead(404); return res.end('No encontrado');
+  }
   const ext = path.extname(file);
   const headers = { 'content-type': MIME[ext] || 'application/octet-stream' };
   if (p.startsWith('/assets/')) headers['cache-control'] = 'public, max-age=31536000, immutable';

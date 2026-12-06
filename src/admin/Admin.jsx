@@ -17,21 +17,40 @@ import {
 } from '../ui/common.jsx';
 import { Madera, Mejoras, Escenarios, Trazabilidad, Pregunta } from './WoodTabs.jsx';
 import { Automatico } from './AutoTab.jsx';
+import { TAB_ICON, SECTION_ICON, Ico, ProductIcon } from './icons.jsx';
+import {
+  ChevronDown, AlertTriangle, XCircle, Sparkles, ArrowRight, ChevronUp, Pause, Play, Workflow,
+  Box, Smartphone, Home, LogOut, TrendingUp, TrendingDown,
+} from 'lucide-react';
 import '../ui/apps.css';
+import './admin.css';
 
 const api = connect({ want: ['state'], app: 'admin' });
 
 const TABS = [
-  ['resumen', 'Resumen', '◧'], ['auto', 'Modo automático', '⟳'], ['pedidos', 'Pedidos', '✉'], ['plan', 'Producción', '⚙'], ['compras', 'Compras y stock', '🪵'],
-  ['plantilla', 'Plantilla', '👷'], ['robots', 'Robots y gemelo', '🦾'], ['madera', 'Madera y humedad', '💧'], ['mejoras', 'Mejoras de distribución', '⇄'],
-  ['escenarios', 'Crisis y máquina del tiempo', '⏳'], ['trazabilidad', 'Trazabilidad', '▦'], ['pregunta', 'Pregúntale a la planta', '?'],
-  ['sim', 'Simulación', '⏱'], ['registro', 'Registro', '☰'],
+  ['resumen', 'Resumen'], ['auto', 'Modo automático'], ['pedidos', 'Pedidos'], ['plan', 'Producción'], ['compras', 'Compras y stock'],
+  ['plantilla', 'Plantilla'], ['robots', 'Robots y gemelo'], ['madera', 'Madera y humedad'], ['mejoras', 'Mejoras de distribución'],
+  ['escenarios', 'Crisis y máquina del tiempo'], ['trazabilidad', 'Trazabilidad'], ['pregunta', 'Pregúntale a la planta'],
+  ['sim', 'Simulación'], ['registro', 'Registro'],
 ];
+const TAB_NAME = Object.fromEntries(TABS);
+
+// Secciones de la barra lateral: cada una engloba sus pestañas y se puede plegar.
+const SECTIONS = [
+  { id: 'general', name: 'Visión general', tabs: ['resumen', 'auto'] },
+  { id: 'ops', name: 'Operaciones', tabs: ['pedidos', 'plan', 'compras', 'plantilla'] },
+  { id: 'planta', name: 'Planta y gemelo', tabs: ['robots', 'madera', 'mejoras', 'escenarios', 'trazabilidad'] },
+  { id: 'tools', name: 'Herramientas', tabs: ['pregunta', 'sim', 'registro'] },
+];
+const sectionOf = (t) => SECTIONS.find((x) => x.tabs.includes(t)) || SECTIONS[0];
+const loadClosed = () => { try { return JSON.parse(localStorage.getItem('admin.closed') || '[]'); } catch { return []; } };
+const saveClosed = (v) => { try { localStorage.setItem('admin.closed', JSON.stringify(v)); } catch { /* sin almacenamiento */ } };
 
 export default function Admin() {
   const user = useNet((s) => s.user);
   const st = useNet((s) => s.state);
   const [tab, setTab] = useState(() => location.hash.slice(1) || 'resumen');
+  const [closed, setClosed] = useState(loadClosed);
   const [msg, toast] = useToast();
   const act = useAct(api, toast);
   if (!user || user.role !== 'gerente') {
@@ -41,35 +60,58 @@ export default function Admin() {
   const go = (t) => { setTab(t); history.replaceState(null, '', `#${t}`); };
   const pending = st.orders.filter((o) => o.status === 'OFERTA').length;
   const alerts = Object.values(st.posts).filter((p) => !p.staffed).length + Object.values(st.robots).filter((r) => r.status === 'FAULT').length;
+  const toggle = (id) => setClosed((c) => { const v = c.includes(id) ? c.filter((x) => x !== id) : [...c, id]; saveClosed(v); return v; });
+  const badges = {
+    auto: <em className={`badge ${st.settings.autoMode ? 'on' : 'off'}`}>{st.settings.autoMode ? 'ON' : 'OFF'}</em>,
+    pedidos: pending > 0 && <em className="badge">{pending}</em>,
+    resumen: alerts > 0 && <em className="badge err">{alerts}</em>,
+    robots: st.recommendation?.status === 'PENDIENTE' && <em className="badge">1</em>,
+    escenarios: st.wood?.crisis && <em className="badge err">!</em>,
+    madera: st.wood?.lots.some((l) => l.life !== null && l.life < 6) && <em className="badge">!</em>,
+  };
+  badges.auto = st.settings.autoMode ? badges.auto : null;
   return (
     <div className="admin">
       <nav className="sidebar">
         <div className="brand"><div className="logo">GD</div><div><b>Planta de madera</b><span>Administración</span></div></div>
-        {TABS.map(([id, name, icon]) => (
-          <button key={id} className={`nav ${tab === id ? 'on' : ''}`} onClick={() => go(id)}>
-            <span className="ico">{icon}</span>{name}
-            {id === 'auto' && <em className={`badge ${st.settings.autoMode ? 'on' : 'off'}`}>{st.settings.autoMode ? 'ON' : 'OFF'}</em>}
-            {id === 'pedidos' && pending > 0 && <em className="badge">{pending}</em>}
-            {id === 'resumen' && alerts > 0 && <em className="badge err">{alerts}</em>}
-            {id === 'robots' && st.recommendation?.status === 'PENDIENTE' && <em className="badge">1</em>}
-            {id === 'escenarios' && st.wood?.crisis && <em className="badge err">!</em>}
-            {id === 'madera' && st.wood?.lots.some((l) => l.life !== null && l.life < 6) && <em className="badge">!</em>}
-          </button>
-        ))}
+        {SECTIONS.map((sec) => {
+          const open = !closed.includes(sec.id) || sec.tabs.includes(tab);
+          const flagged = sec.tabs.some((id) => badges[id]);
+          return (
+            <div key={sec.id} className={`nav-section ${open ? 'open' : ''} ${sec.tabs.includes(tab) ? 'has-on' : ''}`}>
+              <button className="nav-head" onClick={() => toggle(sec.id)} aria-expanded={open}>
+                <Ico as={SECTION_ICON[sec.id]} size={15} /><span>{sec.name}</span>
+                {!open && flagged && <i className="dot" />}
+                <ChevronDown size={15} className="chev" aria-hidden="true" />
+              </button>
+              {open && (
+                <div className="nav-items">
+                  {sec.tabs.map((id) => (
+                    <button key={id} className={`nav ${tab === id ? 'on' : ''}`} onClick={() => go(id)}>
+                      <span className="ico"><Ico as={TAB_ICON[id]} /></span><span className="lbl-t">{TAB_NAME[id]}</span>{badges[id]}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
         <div className="side-foot">
-          <a className="btn block" href="/3d/" target="_blank" rel="noreferrer">Abrir planta 3D</a>
-          <a className="btn block" href="/app/" target="_blank" rel="noreferrer">App móvil</a>
-          <a className="btn ghost block" href="/">Inicio</a>
-          <button className="btn ghost block" onClick={() => api.logout()}>Cerrar sesión</button>
+          <a className="btn block" href="/3d/" target="_blank" rel="noreferrer"><Box size={15} aria-hidden="true" />Abrir planta 3D</a>
+          <a className="btn block" href="/app/" target="_blank" rel="noreferrer"><Smartphone size={15} aria-hidden="true" />App móvil</a>
+          <div className="side-row">
+            <a className="btn ghost" href="/"><Home size={15} aria-hidden="true" />Inicio</a>
+            <button className="btn ghost" onClick={() => api.logout()}><LogOut size={15} aria-hidden="true" />Salir</button>
+          </div>
         </div>
       </nav>
       <main className="main">
         <header className="mainbar">
-          <h1>{TABS.find((t) => t[0] === tab)?.[1]}</h1>
-          <span className="muted">{fmtClock(st.t)} · turno de {SHIFTS[st.shift].name.toLowerCase()} · {st.running ? `×${st.speed}` : 'en pausa'}</span>
+          <div className="crumb"><span>{sectionOf(tab).name}</span><h1><Ico as={TAB_ICON[tab]} size={19} />{TAB_NAME[tab]}</h1></div>
+          <span className="clock">{fmtClock(st.t)} · turno de {SHIFTS[st.shift].name.toLowerCase()} · {st.running ? `×${st.speed}` : 'en pausa'}</span>
           <span className="spacer" />
-          <button className={`chip-btn ${st.settings.autoMode ? 'on' : ''}`} title="Modo automático" onClick={() => go('auto')}>{st.settings.autoMode ? '⟳ Automático' : 'Manual'}</button>
-          <b className={st.eco.cash < 0 ? 'err' : ''}>Caja {fmtEur(st.eco.cash)}</b>
+          <button className={`chip-btn ${st.settings.autoMode ? 'on' : ''}`} title="Modo automático" onClick={() => go('auto')}><Workflow size={14} aria-hidden="true" />{st.settings.autoMode ? 'Automático' : 'Manual'}</button>
+          <b className={`cash-pill ${st.eco.cash < 0 ? 'err' : ''}`}>Caja {fmtEur(st.eco.cash)}</b>
           <ConnBadge />
         </header>
         <div className="content">
@@ -122,9 +164,9 @@ function Resumen({ st, go }) {
       {(unstaffed.length > 0 || faults.length > 0 || st.recommendation?.status === 'PENDIENTE') && (
         <section className="card span2 alerts">
           <h2>Atención</h2>
-          {unstaffed.map((p) => <p key={p.id} className="warn">⚠ {p.name} sin personal en este turno · se detiene {p.stops}. <button className="link" onClick={() => go('plantilla')}>Asignar →</button></p>)}
-          {faults.map((r) => <p key={r.id} className="err">✕ {r.id}: {r.reason}{r.repairing ? ' · reparación en curso' : ' · esperando al técnico'}</p>)}
-          {st.recommendation?.status === 'PENDIENTE' && <p className="info">◆ El gemelo propone acciones para este turno. <button className="link" onClick={() => go('robots')}>Revisar →</button></p>}
+          {unstaffed.map((p) => <p key={p.id} className="warn alert-line"><AlertTriangle size={15} aria-hidden="true" /><span>{p.name} sin personal en este turno · se detiene {p.stops}. <button className="link" onClick={() => go('plantilla')}>Asignar <ArrowRight size={13} aria-hidden="true" /></button></span></p>)}
+          {faults.map((r) => <p key={r.id} className="err alert-line"><XCircle size={15} aria-hidden="true" /><span>{r.id}: {r.reason}{r.repairing ? ' · reparación en curso' : ' · esperando al técnico'}</span></p>)}
+          {st.recommendation?.status === 'PENDIENTE' && <p className="info alert-line"><Sparkles size={15} aria-hidden="true" /><span>El gemelo propone acciones para este turno. <button className="link" onClick={() => go('robots')}>Revisar <ArrowRight size={13} aria-hidden="true" /></button></span></p>}
         </section>
       )}
       <section className="card span2">
@@ -146,7 +188,7 @@ function Resumen({ st, go }) {
       <section className="card">
         <h2>Producción acumulada</h2>
         {produced.length ? produced.map(([p, n]) => (
-          <div key={p} className="kv"><span>{PRODUCTS[p].icon} {PRODUCTS[p].short}</span><b>{n}</b></div>
+          <div key={p} className="kv"><span><ProductIcon id={p} /> {PRODUCTS[p].short}</span><b>{n}</b></div>
         )) : <Empty>Todavía no ha salido nada de la línea.</Empty>}
         <h2 className="mt">Logística</h2>
         <div className="kv"><span>Troncos en patio</span><b>{Object.values(st.yard).reduce((a, b) => a + b, 0)}</b></div>
@@ -188,7 +230,7 @@ function Pedidos({ st, act }) {
             <thead><tr><th>Pedido</th><th>Cliente</th><th>Producto</th><th className="num">Precio</th><th className="num">Total</th><th>Entrega</th><th>Caduca</th><th /></tr></thead>
             <tbody>{offers.map((o) => (
               <tr key={o.id}>
-                <td><b>{o.id}</b></td><td>{o.client}</td><td>{PRODUCTS[o.product].icon} {productLabel(o)}</td>
+                <td><b>{o.id}</b></td><td>{o.client}</td><td><ProductIcon id={o.product} /> {productLabel(o)}</td>
                 <td className="num">{o.unitPrice.toFixed(2)} €</td><td className="num"><b>{fmtEur(o.qty * o.unitPrice)}</b></td>
                 <td>{dueText(st.t, o.due)}</td><td className="muted">{fmtDur(o.expires - st.t)}</td>
                 <td className="actions"><button className="btn primary sm" onClick={() => act('acceptOrder', { id: o.id }, `Pedido ${o.id} aceptado`)}>Aceptar</button><button className="btn sm" onClick={() => act('rejectOrder', { id: o.id })}>Rechazar</button></td>
@@ -203,7 +245,7 @@ function Pedidos({ st, act }) {
           <thead><tr><th>Pedido</th><th>Cliente</th><th>Producto</th><th>Estado</th><th>Avance</th><th>Entrega</th>{st.auto?.view && <th>Listo previsto</th>}<th className="num">Importe</th></tr></thead>
           <tbody>{(filter === 'abiertos' ? open : done).map((o) => (
             <tr key={o.id}>
-              <td><b>{o.id}</b></td><td>{o.client}</td><td>{PRODUCTS[o.product].icon} {productLabel(o)}</td>
+              <td><b>{o.id}</b></td><td>{o.client}</td><td><ProductIcon id={o.product} /> {productLabel(o)}</td>
               <td><Chip tone={ORDER_TONE[o.status]}>{ORDER_NAME[o.status]}</Chip>{o.late ? <Chip tone="err">con retraso</Chip> : null}</td>
               <td style={{ minWidth: 140 }}><Bar v={o.produced} max={o.qty} /><span className="muted small">{o.produced}/{o.qty} fabricadas · {o.shipped} enviadas{o.allocated ? ` · ${o.allocated} de stock` : ''}</span></td>
               <td>{o.status === 'ENVIADO' ? <span className="muted">{fmtClock(o.deliveredAt)}</span> : ['RECHAZADO', 'CADUCADA'].includes(o.status) ? '—' : dueText(st.t, o.due)}</td>
@@ -251,15 +293,15 @@ function Plan({ st, act }) {
     <div className="grid">
       <section className="card span2">
         <h2>Plan de fabricación</h2>
-        {st.settings.autoMode && <p className="info small">⟳ Modo automático activo: el sistema reordena este plan cada minuto (fecha de entrega, madera disponible y especie).</p>}
+        {st.settings.autoMode && <p className="info small">Modo automático activo: el sistema reordena este plan cada minuto (fecha de entrega, madera disponible y especie).</p>}
         <p className="muted small">La línea fabrica en este orden la primera orden para la que haya madera seca de su especie en la cepilladora. Cada orden decide a qué se destina la madera (tablones, sillas, mesas, estanterías), el acabado y por qué estaciones pasa.</p>
         <table className="tbl">
           <thead><tr><th /><th>Orden</th><th>Producto</th><th>Destino</th><th>Ruta</th><th>Acabado</th><th>Avance</th><th /></tr></thead>
           <tbody>{active.map((p, i) => (
             <tr key={p.id}>
-              <td className="updown"><button className="btn sm ghost" disabled={i === 0} onClick={() => act('movePO', { id: p.id, dir: -1 })}>▲</button><button className="btn sm ghost" disabled={i === active.length - 1} onClick={() => act('movePO', { id: p.id, dir: 1 })}>▼</button></td>
+              <td className="updown"><button className="btn sm ghost" disabled={i === 0} onClick={() => act('movePO', { id: p.id, dir: -1 })}><ChevronUp size={14} aria-label="Subir" /></button><button className="btn sm ghost" disabled={i === active.length - 1} onClick={() => act('movePO', { id: p.id, dir: 1 })}><ChevronDown size={14} aria-label="Bajar" /></button></td>
               <td><b>{p.id}</b></td>
-              <td>{PRODUCTS[p.product].icon} {productLabel(p)}</td>
+              <td><ProductIcon id={p.product} /> {productLabel(p)}</td>
               <td>{p.orderId ? <Chip tone="info">{p.orderId}</Chip> : <Chip>stock</Chip>}</td>
               <td><RouteEditor po={p} act={act} /></td>
               <td>{p.product === 'tablon' ? <span className="muted">—</span> : (
@@ -294,7 +336,7 @@ function Plan({ st, act }) {
       <section className="card">
         <h2>Rutas por producto</h2>
         {PRODUCT_IDS.map((k) => (
-          <div key={k} className="kv"><span>{PRODUCTS[k].icon} {PRODUCTS[k].name}</span><b className="small">{PRODUCTS[k].route.join(' → ')}</b></div>
+          <div key={k} className="kv"><span><ProductIcon id={k} /> {PRODUCTS[k].name}</span><b className="small">{PRODUCTS[k].route.join(' → ')}</b></div>
         ))}
         <p className="muted small">LIJ y BAR son opcionales: sin lijado sale más rápido; sin barniz, en acabado natural. Los tablones no pasan por el CNC ni por el ensamblaje.</p>
         <h2 className="mt">Terminadas recientemente</h2>
@@ -317,7 +359,7 @@ function Compras({ st, act }) {
           {SPECIES_IDS.map((k) => (
             <button key={k} className={`sp ${buy.species === k ? 'on' : ''}`} onClick={() => setBuy({ ...buy, species: k })}>
               <i style={{ background: SPECIES[k].wood }} /><b>{SPECIES[k].name}</b><span>{st.eco.market[k].toFixed(2)} €/tronco</span>
-              <small className={st.eco.market[k] > SPECIES[k].log ? 'err' : 'ok'}>{st.eco.market[k] > SPECIES[k].log ? '▲' : '▼'} {Math.round((st.eco.market[k] / SPECIES[k].log - 1) * 100)} % vs. referencia</small>
+              <small className={st.eco.market[k] > SPECIES[k].log ? 'err' : 'ok'}>{st.eco.market[k] > SPECIES[k].log ? <TrendingUp size={13} aria-hidden="true" /> : <TrendingDown size={13} aria-hidden="true" />} {Math.round((st.eco.market[k] / SPECIES[k].log - 1) * 100)} % vs. referencia</small>
             </button>
           ))}
         </div>
@@ -348,7 +390,7 @@ function Compras({ st, act }) {
         <table className="tbl">
           <thead><tr><th>Referencia</th><th className="num">Palés</th><th className="num">Uds.</th><th className="num">Libres</th></tr></thead>
           <tbody>{st.stock.map((s) => (
-            <tr key={`${s.product}${s.species}${s.tone}`}><td>{PRODUCTS[s.product].icon} {PRODUCTS[s.product].short} · {SPECIES[s.species].name}{s.tone !== 'natural' ? ` · ${TONES[s.tone].name}` : ''}</td><td className="num">{s.pallets}</td><td className="num">{s.units}</td><td className="num">{s.free}</td></tr>
+            <tr key={`${s.product}${s.species}${s.tone}`}><td><ProductIcon id={s.product} /> {PRODUCTS[s.product].short} · {SPECIES[s.species].name}{s.tone !== 'natural' ? ` · ${TONES[s.tone].name}` : ''}</td><td className="num">{s.pallets}</td><td className="num">{s.units}</td><td className="num">{s.free}</td></tr>
           ))}</tbody>
         </table>
         {!st.stock.length && <Empty>Almacén vacío.</Empty>}
@@ -517,7 +559,7 @@ function Sim({ st, act, toast }) {
         <h2>Reloj</h2>
         <p className="big">{fmtClock(st.t)}</p>
         <div className="row">
-          <button className="btn" onClick={() => act('setRunning', { running: !st.running })}>{st.running ? '❚❚ Pausa' : '▶ Continuar'}</button>
+          <button className="btn" onClick={() => act('setRunning', { running: !st.running })}>{st.running ? <><Pause size={14} aria-hidden="true" />Pausa</> : <><Play size={14} aria-hidden="true" />Continuar</>}</button>
           <div className="seg">{SIM_SPEEDS.map((s) => <button key={s} className={st.speed === s ? 'on' : ''} onClick={() => act('setSimSpeed', { speed: s })}>×{s}</button>)}</div>
         </div>
         <p className="muted small">×60 = un minuto de planta por segundo; ×600 = un turno en 48 s.</p>

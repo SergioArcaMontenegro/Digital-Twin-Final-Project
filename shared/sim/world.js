@@ -11,7 +11,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import {
   T0, LINE_STATIONS, PRODUCTS, SPECIES, TONES, ROLES, POSTS, SHIFTS, CEP_TIME,
-  hourOf, shiftKey, currentShift, fmtEur, SIM_SPEEDS,
+  hourOf, shiftKey, currentShift, fmtEur, SIM_SPEEDS, DEFAULT_SIM_SPEED,
 } from '../config.js';
 import { ZONES, DEFAULT_PLACEMENTS, ZONE_IDS } from '../zones.js';
 import { buildPlant } from '../layout.js';
@@ -227,7 +227,8 @@ export class World {
     this.rngState = s.rngState ?? this.seed;
     this.rng = () => { const r = mulberry32(this.rngState)(); this.rngState = (this.rngState + 0x6d2b79f5) | 0; return r; };
     this.t = s.t ?? T0;
-    this.speed = s.speed ?? 20;
+    // estados guardados antes de speedV:2 arrancaban a ×20: se pasan a tiempo real
+    this.speed = s.speedV === 2 && SIM_SPEEDS.includes(s.speed) ? s.speed : DEFAULT_SIM_SPEED;
     this.running = s.running ?? true;
     this.settings = { ...DEFAULT_SETTINGS, ...(s.settings || {}) };
     this.events = s.events || [];
@@ -539,7 +540,7 @@ export class World {
 
   serialize() {
     return {
-      v: 2, seed: this.seed, rngState: this.rngState, t: this.t, speed: this.speed, running: this.running, settings: this.settings,
+      v: 2, speedV: 2, seed: this.seed, rngState: this.rngState, t: this.t, speed: this.speed, running: this.running, settings: this.settings,
       placements: this.placements, layoutVersion: this.layoutVersion, events: this.events.slice(0, 120), kpi: this.kpi, zoneCount: this.zoneCount, recAt: this.recAt,
       staff: this.staff.serialize(), twin: this.twin.serialize(), logistics: this.logistics.serialize(), eco: this.eco.serialize(), line: this.line.serialize(),
       wood: this.wood.serialize(), auto: this.auto.serialize(), suggestions: this.suggestions?.status === 'LISTO' ? this.suggestions : null,
