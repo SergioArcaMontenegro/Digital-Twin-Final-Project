@@ -47,6 +47,9 @@ function TopBar({ api, toast }) {
   const isAdmin = user?.role === 'gerente';
   const edit = useUI((s) => s.edit);
   const showLabels = useUI((s) => s.showLabels);
+  const xrSupported = useUI((s) => s.xrSupported);
+  const xrPresenting = useUI((s) => s.xrPresenting);
+  const enterVR = useUI((s) => s.enterVR);
   const placements = useNet((s) => s.scene?.placements);
   const [login, setLogin] = useState(null);
   const act = async (a, p) => { const r = await api.action(a, p); if (!r.ok) toast(r.error || 'No se pudo'); };
@@ -77,6 +80,14 @@ function TopBar({ api, toast }) {
           {hud.auto ? '⟳ AUTO' : 'MANUAL'}
         </button>
         <label className="switch"><input type="checkbox" checked={showLabels} onChange={() => useUI.getState().toggleLabels()} /><span>Etiquetas</span></label>
+        <button
+          className={`btn ${xrSupported ? 'primary' : ''}`}
+          disabled={!xrSupported || !enterVR}
+          title={xrSupported ? 'Entrar en modo inmersivo (Meta Quest 3)' : 'WebXR no disponible en este navegador (abre desde Meta Quest Browser bajo HTTPS)'}
+          onClick={() => enterVR?.()}
+        >
+          {xrPresenting ? 'Salir VR' : 'VR Quest'}
+        </button>
         {!edit && <button className="btn" onClick={startEdit}>✥ Editar planta</button>}
         <a className="btn icon" href="/" title="Inicio">⌂</a>
         <a className="btn" href="/admin/" target="_blank" rel="noreferrer">Admin</a>

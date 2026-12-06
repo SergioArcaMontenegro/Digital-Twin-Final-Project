@@ -15,6 +15,7 @@ import { Zones } from './scene/Zones.jsx';
 import { Conveyor, LineTrays } from './scene/Conveyor.jsx';
 import { Agvs, Workers } from './scene/Movers.jsx';
 import { Hud } from './hud/Hud.jsx';
+import { XRSessionBridge } from './xr/WebXRManager.jsx';
 import '../ui/twin.css';
 import './viewer.css';
 
@@ -149,6 +150,7 @@ function Scene() {
     <>
       <CameraRig controls={controls} />
       <EditDrag plant={plant} controls={controls} />
+      <XRSessionBridge api={api} controls={controls} />
       <color attach="background" args={['#d9dde1']} />
       <fog attach="fog" args={['#d9dde1', 170, 360]} />
       <hemisphereLight args={['#ffffff', '#8c8a84', 1.25]} />

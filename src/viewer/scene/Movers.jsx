@@ -69,7 +69,7 @@ function Agv({ index, id, type }) {
   return (
     <>
       <Line ref={lineRef} points={[[0, 0, 0], [0.01, 0, 0]]} color={color} lineWidth={2} dashed dashSize={0.6} gapSize={0.35} transparent opacity={0.85} />
-      <group ref={g} onClick={(e) => { e.stopPropagation(); select(id); }}>
+      <group ref={g} userData={{ xrSelectId: id }} onClick={(e) => { e.stopPropagation(); select(id); }}>
         <group ref={body}>
           {isFork ? (
             <group>

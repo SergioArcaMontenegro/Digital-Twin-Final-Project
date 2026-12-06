@@ -13,6 +13,25 @@ services:
       MQTT_URL: ${MQTT_URL:-}          # mqtt://mosquitto:1883 con el perfil mqtt
       WEATHER: ${WEATHER:-on}          # off: clima sintético, sin pedir la previsión
 
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: gemelo-digital-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      - ./cloudflared:/etc/cloudflared:ro
+    depends_on:
+      - gemelo-digital
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      - ./cloudflared:/etc/cloudflared:ro
+    depends_on:
+      - gemelo-digital
+
   # Perfil opcional «mqtt»: MQTT_URL=mqtt://mosquitto:1883 docker compose --profile mqtt up --build
   mosquitto:
     image: eclipse-mosquitto:2

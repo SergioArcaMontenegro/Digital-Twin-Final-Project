@@ -1,0 +1,7 @@
+tunnel: e26d89de-e9e3-448e-b679-7c0f2ccf1ba2
+credentials-file: /etc/cloudflared/e26d89de-e9e3-448e-b679-7c0f2ccf1ba2.json
+
+ingress:
+  - hostname: digital-twin.sockmanager.com
+    service: http://gemelo-digital:8080
+  - service: http_status:404

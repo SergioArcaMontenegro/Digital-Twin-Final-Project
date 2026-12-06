@@ -19,4 +19,13 @@ export const useUI = create((set) => ({
   setDragging: (dragging) => set({ dragging }),
   loginOpen: false,
   setLoginOpen: (loginOpen) => set({ loginOpen }),
+  // ── WebXR (Meta Quest 3) ──
+  xrSupported: false,
+  xrPresenting: false,
+  xrError: null,
+  enterVR: null,
+  setXrSupported: (xrSupported) => set({ xrSupported }),
+  setXrPresenting: (xrPresenting) => set({ xrPresenting }),
+  setXrError: (xrError) => set({ xrError }),
+  setEnterVR: (enterVR) => set({ enterVR }),
 }));

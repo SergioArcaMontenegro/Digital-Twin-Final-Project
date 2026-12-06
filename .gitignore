@@ -23,3 +23,7 @@ dist-ssr
 *.sln
 *.sw?
 data
+
+# Cloudflare Tunnel secrets
+cloudflared/*.json
+cloudflared/cert.pem

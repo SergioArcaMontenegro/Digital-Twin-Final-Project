@@ -212,7 +212,7 @@ export function RobotArm({ def }) {
 
   const labelPos = def.inverted ? [0, -0.9, 0] : [0, 3.0, 0];
   return (
-    <group position={def.local} rotation={[def.inverted ? Math.PI : 0, def.yaw, 0]}>
+    <group position={def.local} rotation={[def.inverted ? Math.PI : 0, def.yaw, 0]} userData={{ xrSelectId: def.id }}>
       <primitive
         object={model.root}
         onClick={(e) => { e.stopPropagation(); select(def.id); }}
