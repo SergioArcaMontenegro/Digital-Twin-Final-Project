@@ -1,9 +1,9 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Visor 3D del gemelo digital: planta, robots, AGV, personas y modo edición.
 // ─────────────────────────────────────────────────────────────────────────────
-import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { memo, Suspense, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls } from '@react-three/drei';
+import { Environment, Lightformer, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import { buildPlant } from '../../shared/layout.js';
 import { DEFAULT_PLACEMENTS } from '../../shared/zones.js';
@@ -13,7 +13,7 @@ import { useUI } from './ui.js';
 import { Building, Luminaires } from './scene/common.jsx';
 import { Zones } from './scene/Zones.jsx';
 import { Conveyor, LineTrays } from './scene/Conveyor.jsx';
-import { Agvs, Workers } from './scene/Movers.jsx';
+import { Agvs } from './scene/Movers.jsx';
 import { Hud } from './hud/Hud.jsx';
 import { XRSessionBridge } from './xr/WebXRManager.jsx';
 import '../ui/twin.css';
@@ -23,17 +23,33 @@ const api = connect({ want: ['tick', 'scene', 'state'], app: 'viewer' });
 
 /** Distribución a dibujar: la del servidor o, en modo edición, el borrador. */
 export function usePlant() {
-  const placements = useNet((s) => s.scene?.placements);
+  // Seleccionamos una clave primitiva para no re-renderizar toda la escena 3D cada 1 s
+  // cuando el servidor reenvía `scene` sin cambios en las colocaciones.
+  const placementsKey = useNet((s) => (s.scene?.placements ? JSON.stringify(s.scene.placements) : ''));
   const draft = useUI((s) => (s.edit ? s.draft : null));
-  const src = draft || placements || DEFAULT_PLACEMENTS;
-  const key = JSON.stringify(src);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => buildPlant(src), [key]);
+  const draftKey = draft ? JSON.stringify(draft) : '';
+  const key = draftKey || placementsKey || '__default__';
+  return useMemo(() => {
+    const src = draftKey ? JSON.parse(draftKey) : placementsKey ? JSON.parse(placementsKey) : DEFAULT_PLACEMENTS;
+    return buildPlant(src);
+  }, [key, draftKey, placementsKey]);
 }
+
+/** Entorno IBL memoizado: evita re-renderizar la CubeCamera de drei durante sesiones WebXR (causa de destellos cada 1 s). */
+const PlantEnvironment = memo(function PlantEnvironment() {
+  return (
+    <Environment resolution={256} frames={1}>
+      <Lightformer form="rect" intensity={1.45} position={[0, 14, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[44, 22, 1]} color="#f8fbff" />
+      <Lightformer form="rect" intensity={0.9} position={[-25, 8, 12]} rotation={[0, Math.PI / 2, 0]} scale={[22, 10, 1]} color="#fff5e6" />
+      <Lightformer form="rect" intensity={0.85} position={[25, 8, -12]} rotation={[0, -Math.PI / 2, 0]} scale={[22, 10, 1]} color="#d6e8ff" />
+      <Lightformer form="ring" intensity={0.7} position={[0, 10, 26]} rotation={[0, Math.PI, 0]} scale={[14, 14, 1]} color="#ffffff" />
+    </Environment>
+  );
+});
 
 const Q = new URLSearchParams(location.search);
 const CAM = Q.get('cam')?.split(',').map(Number);
-const VIEW0 = CAM?.length === 6 ? { pos: CAM.slice(0, 3), target: CAM.slice(3) } : { pos: [-2, 92, 70], target: [-2, 0, -2] };
+const VIEW0 = CAM?.length === 6 ? { pos: CAM.slice(0, 3), target: CAM.slice(3) } : { pos: [0, 96, 86], target: [0, 0, 1] };
 const NOHUD = Q.has('nohud');
 
 function CameraRig({ controls }) {
@@ -150,18 +166,19 @@ function Scene() {
     <>
       <CameraRig controls={controls} />
       <EditDrag plant={plant} controls={controls} />
-      <XRSessionBridge api={api} controls={controls} />
-      <color attach="background" args={['#d9dde1']} />
-      <fog attach="fog" args={['#d9dde1', 170, 360]} />
-      <hemisphereLight args={['#ffffff', '#8c8a84', 1.25]} />
-      <ambientLight intensity={0.35} />
+      <XRSessionBridge api={api} controls={controls} plant={plant} />
+      <color attach="background" args={['#dde3ea']} />
+      <fog attach="fog" args={['#dde3ea', 190, 400]} />
+      <PlantEnvironment />
+      <hemisphereLight args={['#f0f5fa', '#7d858e', 0.68]} />
+      <ambientLight intensity={0.12} />
       <directionalLight
-        castShadow position={[-30, 60, 28]} intensity={2.4} color="#fffaf0"
-        shadow-mapSize={[4096, 4096]} shadow-bias={-0.0003} shadow-normalBias={0.02}
-        shadow-camera-left={-80} shadow-camera-right={80} shadow-camera-top={40} shadow-camera-bottom={-40}
-        shadow-camera-near={1} shadow-camera-far={170}
+        castShadow position={[-34, 62, 32]} intensity={1.55} color="#fffaf0"
+        shadow-mapSize={[2048, 2048]} shadow-bias={-0.0003} shadow-normalBias={0.03}
+        shadow-camera-left={-80} shadow-camera-right={80} shadow-camera-top={42} shadow-camera-bottom={-42}
+        shadow-camera-near={1} shadow-camera-far={175}
       />
-      <directionalLight position={[40, 30, -30]} intensity={0.7} color="#eef3ff" />
+      <directionalLight position={[42, 32, -28]} intensity={0.45} color="#dce8ff" />
       <Building />
       <Luminaires />
       <Suspense fallback={null}>
@@ -170,7 +187,6 @@ function Scene() {
       <Conveyor key={convKey} conveyor={plant.conveyor} />
       {!edit && <LineTrays conveyor={plant.conveyor} />}
       {!edit && <Suspense fallback={null}><Agvs /></Suspense>}
-      {!edit && <Workers />}
       <EditOverlay plant={plant} />
       <OrbitControls
         ref={controls} makeDefault enableDamping dampingFactor={0.08}
@@ -186,8 +202,14 @@ export default function Viewer() {
     <div className="app">
       <Canvas
         shadows dpr={[1, 2]}
-        camera={{ position: VIEW0.pos, fov: 38, near: 0.1, far: 500 }}
-        gl={{ antialias: true }}
+        camera={{ position: VIEW0.pos, fov: 38, near: 0.2, far: 500 }}
+        gl={{
+          antialias: true,
+          xrCompatible: true,
+          powerPreference: 'high-performance',
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 0.98,
+        }}
         onPointerMissed={() => { if (!useUI.getState().edit) useUI.getState().select(null); }}
       >
         <Scene />

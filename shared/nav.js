@@ -15,6 +15,8 @@ export class NavGrid {
     this.nx = Math.round((hall.x1 - hall.x0) / cell);
     this.nz = Math.round((hall.z1 - hall.z0) / cell);
     this.blocked = new Uint8Array(this.nx * this.nz);
+    this.lane = new Uint8Array(this.nx * this.nz);
+    this.hasLanes = false;
   }
 
   idx(i, k) { return k * this.nx + i; }
@@ -30,6 +32,20 @@ export class NavGrid {
     const [i1, k1] = this.cellOf(Math.max(x0, x1) + r, Math.max(z0, z1) + r);
     for (let k = Math.max(0, k0); k <= Math.min(this.nz - 1, k1); k++)
       for (let i = Math.max(0, i0); i <= Math.min(this.nx - 1, i1); i++) this.blocked[this.idx(i, k)] = 1;
+  }
+
+  /** Marca un rectángulo como carril preferente AGV (coste normal; fuera del carril se penaliza). */
+  markLane(x0, z0, x1, z1) {
+    this.hasLanes = true;
+    const [i0, k0] = this.cellOf(Math.min(x0, x1), Math.min(z0, z1));
+    const [i1, k1] = this.cellOf(Math.max(x0, x1), Math.max(z0, z1));
+    for (let k = Math.max(0, k0); k <= Math.min(this.nz - 1, k1); k++)
+      for (let i = Math.max(0, i0); i <= Math.min(this.nx - 1, i1); i++) this.lane[this.idx(i, k)] = 1;
+  }
+
+  isLane(x, z) {
+    const [i, k] = this.cellOf(x, z);
+    return this.inside(i, k) && !!this.lane[this.idx(i, k)];
   }
 
   /** Bordes de la nave (con margen). */
@@ -90,13 +106,17 @@ export class NavGrid {
     return !!c && !!seen[this.idx(...c)];
   }
 
-  /** Visibilidad directa entre dos puntos (muestreo cada media celda). */
+  /** Visibilidad directa entre dos puntos (sin atajar fuera de los carriles AGV marcados). */
   lineOfSight(ax, az, bx, bz, extra) {
     const d = Math.hypot(bx - ax, bz - az);
     const n = Math.max(1, Math.ceil(d / (this.cell * 0.5)));
+    const stayOnLane = this.hasLanes && this.isLane(ax, az) && this.isLane(bx, bz);
     for (let s = 0; s <= n; s++) {
       const t = s / n;
-      if (!this.isFree(ax + (bx - ax) * t, az + (bz - az) * t, extra)) return false;
+      const px = ax + (bx - ax) * t;
+      const pz = az + (bz - az) * t;
+      if (!this.isFree(px, pz, extra)) return false;
+      if (stayOnLane && !this.isLane(px, pz)) return false;
     }
     return true;
   }
@@ -133,7 +153,9 @@ export class NavGrid {
         if (di && dk && (!this.isFreeCell(i + di, k, extra) || !this.isFreeCell(i, k + dk, extra))) continue;  // sin cortar esquinas
         const nid = this.idx(ni, nk);
         if (closed[nid]) continue;
-        const ng = gScore[id] + c;
+        // Penalizar fuertemente circular fuera de los carriles AGV marcados en el suelo
+        const offLanePenalty = this.hasLanes && !this.lane[nid] ? 6.5 : 1.0;
+        const ng = gScore[id] + c * offLanePenalty;
         if (ng < gScore[nid]) { gScore[nid] = ng; came[nid] = id; heap.push(nid, ng + h(ni, nk)); }
       }
     }

@@ -1,5 +1,10 @@
-// Interfaz superpuesta del visor 3D.
-import { useEffect, useMemo, useState } from 'react';
+// Interfaz superpuesta minimalista del visor 3D.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check, ChevronLeft, ChevronRight, Glasses, Home, LayoutGrid, LogIn, LogOut,
+  MoreHorizontal, PanelRight, Pause, Play, RotateCw, Settings, Smartphone,
+  Sparkles, Tag, Workflow, X,
+} from 'lucide-react';
 import { ZONES, ZONE_IDS, DEFAULT_PLACEMENTS } from '../../../shared/zones.js';
 import { fmtClock, fmtEur, fmtDur, SIM_SPEEDS, SHIFTS, ROLES, PRODUCTS, SPECIES, TONES } from '../../../shared/config.js';
 import { T_ALARM } from '../../../shared/sim/twin.js';
@@ -28,19 +33,23 @@ function LoginModal({ api, onClose, reason }) {
     <div className="modal-bg" onClick={onClose}>
       <form className="panel modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
         <h3>Iniciar sesión</h3>
-        <p className="muted small">{reason || 'Para cambiar la planta hace falta el usuario de gerencia.'}</p>
+        <p className="muted small">{reason || 'Para editar la planta o ajustar la simulación hace falta el usuario de gerencia.'}</p>
         <label>Usuario<input value={u} onChange={(e) => setU(e.target.value)} autoFocus /></label>
         <label>Clave<input type="password" value={p} onChange={(e) => setP(e.target.value)} /></label>
         {err && <p className="err small">{err}</p>}
-        <div className="row"><button className="btn primary" type="submit">Entrar</button><button className="btn ghost" type="button" onClick={onClose}>Cancelar</button></div>
+        <div className="row">
+          <button className="btn primary" type="submit">Entrar</button>
+          <button className="btn ghost" type="button" onClick={onClose}>Cancelar</button>
+        </div>
       </form>
     </div>
   );
 }
 
-function TopBar({ api, toast }) {
+function TopBar({ api, toast, panelsOpen, setPanelsOpen }) {
   const t = useNet((s) => s.tickT);
-  const mode = useNet((s) => s.mode), status = useNet((s) => s.status);
+  const mode = useNet((s) => s.mode);
+  const status = useNet((s) => s.status);
   const user = useNet((s) => s.user);
   const tk = live.tick;
   const hud = tk?.hud || {};
@@ -52,49 +61,165 @@ function TopBar({ api, toast }) {
   const enterVR = useUI((s) => s.enterVR);
   const placements = useNet((s) => s.scene?.placements);
   const [login, setLogin] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onDoc = (e) => { if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false); };
+    document.addEventListener('pointerdown', onDoc);
+    return () => document.removeEventListener('pointerdown', onDoc);
+  }, [menuOpen]);
+
   const act = async (a, p) => { const r = await api.action(a, p); if (!r.ok) toast(r.error || 'No se pudo'); };
-  const startEdit = () => { if (!isAdmin) { setLogin('Para mover las secciones hace falta el usuario de gerencia.'); return; } useUI.getState().setEdit(true, placements || DEFAULT_PLACEMENTS); };
+  const startEdit = () => {
+    setMenuOpen(false);
+    if (!isAdmin) { setLogin('Para editar la distribución de la planta hace falta el usuario de gerencia.'); return; }
+    useUI.getState().setEdit(true, placements || DEFAULT_PLACEMENTS);
+  };
+
+  const online = mode === 'local' || status === 'conectado';
+
   return (
     <header className="topbar panel">
-      <div className="brand">
+      <div className="tb-left">
         <div className="logo">GD</div>
-        <div><h1>Planta de madera · Gemelo digital</h1><p>{mode === 'local' ? 'Simulación en este navegador' : status === 'conectado' ? 'Conectado al servidor' : 'Reconectando…'}</p></div>
+        <div className="tb-clock">
+          <b>{tk ? fmtClock(t) : 'Conectando…'}</b>
+          <span>
+            <i className={`dot ${online ? (tk?.running ? 'ok' : 'warn') : 'err'}`} />
+            {SHIFTS[hud.shift]?.name || '—'} · {tk?.running ? `×${tk.speed}` : 'en pausa'}
+            {hud.auto ? ' · Auto' : ''}
+          </span>
+        </div>
       </div>
-      <div className="clock"><b>{tk ? fmtClock(t) : '—'}</b><span>Turno de {SHIFTS[hud.shift]?.name.toLowerCase() || '—'} · {tk?.running ? `×${tk.speed}` : 'en pausa'}</span></div>
-      <div className="group kpis">
-        <div className="kpi"><span>Caja</span><b className={hud.cash < 0 ? 'err' : ''}>{fmtEur(hud.cash || 0)}</b></div>
-        <div className="kpi"><span>Uds. turno</span><b>{hud.shiftUnits ?? 0}</b></div>
-        <div className="kpi"><span>Pedidos</span><b>{hud.openOrders ?? 0}{hud.offers ? <small className="warn"> +{hud.offers}</small> : null}</b></div>
-        <div className="kpi"><span>Línea</span><b className={tk?.line?.blocked ? 'warn' : 'ok'} title={tk?.line?.blocked}>{tk?.line?.blocked ? 'Parada' : 'En marcha'}</b></div>
+
+      <div className="tb-kpis">
+        <div className="kpi-inline">
+          <span>Caja</span>
+          <b className={hud.cash < 0 ? 'err' : ''}>{fmtEur(hud.cash || 0)}</b>
+        </div>
+        <div className="kpi-inline">
+          <span>Turno</span>
+          <b>{hud.shiftUnits ?? 0} uds</b>
+        </div>
+        <div className="kpi-inline">
+          <span>Línea</span>
+          <b className={tk?.line?.blocked ? 'warn' : 'ok'} title={tk?.line?.blocked || 'Línea operativa'}>
+            {tk?.line?.blocked ? 'Parada' : 'Activa'}
+          </b>
+        </div>
         <AirChip />
       </div>
-      {isAdmin && (
-        <div className="group">
-          <button className="btn icon" title={tk?.running ? 'Pausa' : 'Continuar'} onClick={() => act('setRunning', { running: !tk?.running })}>{tk?.running ? '❚❚' : '▶'}</button>
-          <select className="speed" value={tk?.speed || 1} title="Velocidad de la simulación" onChange={(e) => act('setSimSpeed', { speed: +e.target.value })}>{SIM_SPEEDS.map((s) => <option key={s} value={s}>×{s}</option>)}</select>
-        </div>
-      )}
-      <div className="group">
-        <button className={`auto-chip ${hud.auto ? 'on' : ''}`} title={hud.auto ? `Modo automático activo${hud.autoLast ? ` · última decisión: ${hud.autoLast.text}` : ''}` : 'Modo manual'}
-          onClick={() => (isAdmin ? act('setSetting', { key: 'autoMode', value: !hud.auto }) : setLogin('Para cambiar el modo automático hace falta el usuario de gerencia.'))}>
-          {hud.auto ? '⟳ AUTO' : 'MANUAL'}
-        </button>
-        <label className="switch"><input type="checkbox" checked={showLabels} onChange={() => useUI.getState().toggleLabels()} /><span>Etiquetas</span></label>
+
+      <div className="tb-actions">
+        {isAdmin && !edit && (
+          <div className="sim-ctrl">
+            <button
+              className="btn icon ghost"
+              title={tk?.running ? 'Pausar simulación' : 'Reanudar simulación'}
+              onClick={() => act('setRunning', { running: !tk?.running })}
+            >
+              {tk?.running ? <Pause size={14} /> : <Play size={14} />}
+            </button>
+            <select
+              className="speed"
+              value={tk?.speed || 1}
+              title="Velocidad de simulación"
+              onChange={(e) => act('setSimSpeed', { speed: +e.target.value })}
+            >
+              {SIM_SPEEDS.map((s) => <option key={s} value={s}>×{s}</option>)}
+            </select>
+          </div>
+        )}
+
+        {/* Único botón unificado para editar la distribución de la fábrica */}
+        {!edit && (
+          <button className="btn tb-btn" onClick={startEdit} title="Editar la distribución de la fábrica">
+            <LayoutGrid size={15} />
+            <span>Editar planta</span>
+          </button>
+        )}
+
         <button
-          className={`btn ${xrSupported ? 'primary' : ''}`}
+          className={`btn tb-btn ${xrSupported ? 'primary' : ''}`}
           disabled={!xrSupported || !enterVR}
-          title={xrSupported ? 'Entrar en modo inmersivo (Meta Quest 3)' : 'WebXR no disponible en este navegador (abre desde Meta Quest Browser bajo HTTPS)'}
+          title={xrSupported ? 'Entrar en realidad virtual (Meta Quest 3)' : 'Abre desde Meta Quest Browser bajo HTTPS para entrar en VR'}
           onClick={() => enterVR?.()}
         >
-          {xrPresenting ? 'Salir VR' : 'VR Quest'}
+          <Glasses size={15} />
+          <span>{xrPresenting ? 'Salir VR' : 'VR Quest'}</span>
         </button>
-        {!edit && <button className="btn" onClick={startEdit}>✥ Editar planta</button>}
-        <a className="btn icon" href="/" title="Inicio">⌂</a>
-        <a className="btn" href="/admin/" target="_blank" rel="noreferrer">Admin</a>
-        <a className="btn" href="/app/" target="_blank" rel="noreferrer">App móvil</a>
-        {user ? <button className="btn ghost" title="Cerrar sesión" onClick={() => api.logout()}>{user.name.split(' ')[0]} ⎋</button>
-          : <button className="btn ghost" onClick={() => setLogin('')}>Entrar</button>}
+
+        {!edit && (
+          <button
+            className={`btn tb-btn ${panelsOpen ? 'on' : ''}`}
+            onClick={() => setPanelsOpen((v) => !v)}
+            title={panelsOpen ? 'Ocultar paneles laterales (vista simple)' : 'Mostrar paneles de inspección'}
+          >
+            <PanelRight size={15} />
+            <span>Paneles</span>
+          </button>
+        )}
+
+        <div className="menu-wrap" ref={menuRef}>
+          <button
+            className={`btn icon ${menuOpen ? 'on' : ''}`}
+            onClick={() => setMenuOpen((v) => !v)}
+            title="Más opciones y accesos"
+            aria-label="Más opciones"
+          >
+            <MoreHorizontal size={16} />
+          </button>
+          {menuOpen && (
+            <div className="dropdown panel">
+              <button className="dd-item" onClick={() => useUI.getState().toggleLabels()}>
+                <Tag size={14} />
+                <span>Etiquetas 3D</span>
+                <em className={`dd-pill ${showLabels ? 'ok' : ''}`}>{showLabels ? 'ON' : 'OFF'}</em>
+              </button>
+              <button
+                className="dd-item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (isAdmin) act('setSetting', { key: 'autoMode', value: !hud.auto });
+                  else setLogin('Para cambiar el modo automático hace falta el usuario de gerencia.');
+                }}
+              >
+                <Workflow size={14} />
+                <span>Modo automático</span>
+                <em className={`dd-pill ${hud.auto ? 'ok' : ''}`}>{hud.auto ? 'ON' : 'OFF'}</em>
+              </button>
+              <div className="dd-sep" />
+              <a className="dd-item" href="/admin/" target="_blank" rel="noreferrer" onClick={() => setMenuOpen(false)}>
+                <Settings size={14} />
+                <span>Administración</span>
+              </a>
+              <a className="dd-item" href="/app/" target="_blank" rel="noreferrer" onClick={() => setMenuOpen(false)}>
+                <Smartphone size={14} />
+                <span>App móvil</span>
+              </a>
+              <a className="dd-item" href="/" onClick={() => setMenuOpen(false)}>
+                <Home size={14} />
+                <span>Portada</span>
+              </a>
+            </div>
+          )}
+        </div>
+
+        {user ? (
+          <button className="btn ghost tb-btn" title="Cerrar sesión" onClick={() => api.logout()}>
+            <span>{user.name.split(' ')[0]}</span>
+            <LogOut size={14} />
+          </button>
+        ) : (
+          <button className="btn ghost tb-btn" onClick={() => setLogin('')}>
+            <LogIn size={14} />
+            <span>Entrar</span>
+          </button>
+        )}
       </div>
+
       {login !== null && <LoginModal api={api} reason={login} onClose={() => setLogin(null)} />}
     </header>
   );
@@ -107,14 +232,12 @@ function focusZone(plant, id) {
   useUI.getState().setFocus({ pos: [z.pl.x + d * 0.35, d * 0.75, z.pl.z + d * 0.95], target: [z.pl.x, 1, z.pl.z] });
 }
 
-function LeftPanel({ plant }) {
-  const [open, setOpen] = useState(true);
+function LeftPanel({ plant, onClose }) {
   useNet((s) => s.tickT);
   const tk = live.tick;
-  if (!open) return <aside className="side left panel collapsed"><button className="collapse" onClick={() => setOpen(true)}>›</button></aside>;
   return (
     <aside className="side left panel">
-      <button className="collapse" onClick={() => setOpen(false)}>‹</button>
+      <button className="collapse" onClick={onClose} title="Ocultar panel"><ChevronLeft size={14} /></button>
       <section>
         <h2>Secciones</h2>
         <div className="zone-list">
@@ -127,7 +250,7 @@ function LeftPanel({ plant }) {
         </div>
       </section>
       <section>
-        <h2>Puestos de este turno</h2>
+        <h2>Puestos del turno</h2>
         {tk && Object.values(tk.posts || {}).map((p) => (
           <div key={p.id} className="post">
             <span className={`dot ${p.staffed ? 'ok' : 'err'}`} />
@@ -136,10 +259,13 @@ function LeftPanel({ plant }) {
         ))}
       </section>
       <section>
-        <h2>AGV</h2>
+        <h2>Flota AGV</h2>
         {tk?.logistics?.agvs.map((a) => (
           <button key={a.id} className="agv-row" onClick={() => useUI.getState().select(a.id)}>
-            <b>{a.id}</b><span className={`chip ${a.state === 'WAIT' ? 'warn' : a.state === 'IDLE' ? '' : 'ok'}`}>{a.state === 'MOVING' ? 'en ruta' : a.state === 'WAIT' ? 'espera' : a.state === 'ACTION' ? 'carga' : 'libre'}</span>
+            <b>{a.id}</b>
+            <span className={`chip ${a.state === 'WAIT' ? 'warn' : a.state === 'IDLE' ? '' : 'ok'}`}>
+              {a.state === 'MOVING' ? 'en ruta' : a.state === 'WAIT' ? 'espera' : a.state === 'ACTION' ? 'carga' : 'libre'}
+            </span>
             <span className="muted small">{a.state === 'WAIT' ? a.wait : a.mission}</span>
             <span className="batt"><i style={{ width: `${a.battery}%`, background: a.battery < 25 ? 'var(--err)' : 'var(--ok)' }} /></span>
           </button>
@@ -148,9 +274,16 @@ function LeftPanel({ plant }) {
     </aside>
   );
 }
+
 function ZoneRobots({ id }) {
   const rs = Object.values(live.tick.robots).filter((r) => r.cellId === id);
-  return <span className="right zr">{rs.map((r) => <i key={r.id} className={`dot ${r.status === 'FAULT' ? 'err' : r.status === 'MAINT' ? 'info' : r.temp > T_ALARM - 10 ? 'warn' : 'ok'}`} title={r.id} />)}</span>;
+  return (
+    <span className="right zr">
+      {rs.map((r) => (
+        <i key={r.id} className={`dot ${r.status === 'FAULT' ? 'err' : r.status === 'MAINT' ? 'info' : r.temp > T_ALARM - 10 ? 'warn' : 'ok'}`} title={r.id} />
+      ))}
+    </span>
+  );
 }
 
 function Bar({ v, max = 1, warn, err }) {
@@ -186,9 +319,9 @@ function RobotDetail({ id, api, toast }) {
           <label className="small">Velocidad del robot · {Math.round(r.speed * 100)} %
             <input type="range" min="50" max="130" step="5" value={Math.round(r.speed * 100)} onChange={(e) => set({ speed: +e.target.value / 100 })} />
           </label>
-          <p className="muted small">Más velocidad = más producción, pero más calor y desgaste (× v²).</p>
+          <p className="muted small">Más velocidad aumenta producción, calor y desgaste (× v²).</p>
         </div>
-      ) : <p className="muted small">Inicia sesión como gerencia para cambiar la velocidad.</p>}
+      ) : <p className="muted small">Inicia sesión como gerencia para ajustar la velocidad.</p>}
     </section>
   );
 }
@@ -209,7 +342,7 @@ function AgvDetail({ id }) {
         <div><span>Recorrido</span><b>{(a.travel / 1000).toFixed(1)} km</b></div>
         <div><span>Carga</span><b>{a.load ? (a.load.kind === 'stack' ? `Pila ${a.load.dry ? 'seca' : 'verde'} de ${SPECIES[a.load.species]?.name.toLowerCase()} (${a.load.boards} tablas)` : `Palé ${a.load.pallet?.id} · ${a.load.pallet?.units} ${PRODUCTS[a.load.pallet?.product]?.unit}`) : '—'}</b></div>
       </div>
-      <p className="muted small">La línea discontinua es la ruta A* calculada sobre la rejilla de la planta.</p>
+      <p className="muted small">La línea discontinua muestra la ruta A* calculada sobre la planta.</p>
     </section>
   );
 }
@@ -241,11 +374,11 @@ function LineOverview() {
       {st && (
         <>
           <h2 style={{ marginTop: 14 }}>Plan de fabricación</h2>
-          {st.plan.filter((p) => p.status !== 'HECHA').slice(0, 6).map((p) => (
+          {st.plan.filter((p) => p.status !== 'HECHA').slice(0, 5).map((p) => (
             <div key={p.id} className="po">
               <b>{p.id}</b> {p.qty} {PRODUCTS[p.product].unit} de {SPECIES[p.species].name.toLowerCase()}
               <Bar v={p.done} max={p.qty} />
-              <span className="muted small">{p.done}/{p.qty} · {p.orderId || 'stock'} · ruta {p.route.join('→')}</span>
+              <span className="muted small">{p.done}/{p.qty} · {p.orderId || 'stock'} · {p.route.join('→')}</span>
             </div>
           ))}
         </>
@@ -254,19 +387,25 @@ function LineOverview() {
   );
 }
 
-function RightPanel({ api, toast }) {
+function RightPanel({ api, toast, panelsOpen, onClose }) {
   const sel = useUI((s) => s.selected);
-  const [open, setOpen] = useState(true);
-  if (!open) return <aside className="side right panel collapsed"><button className="collapse" onClick={() => setOpen(true)}>‹</button></aside>;
   const isRobot = sel && live.tick?.robots?.[sel];
   const isAgv = sel?.startsWith('AGV');
+  if (!panelsOpen && !isRobot && !isAgv) return null;
+
   return (
     <aside className="side right panel">
-      <button className="collapse" onClick={() => setOpen(false)}>›</button>
+      <button
+        className="collapse"
+        onClick={() => { if (isRobot || isAgv) useUI.getState().select(null); else onClose(); }}
+        title="Cerrar panel"
+      >
+        {isRobot || isAgv ? <X size={14} /> : <ChevronRight size={14} />}
+      </button>
       {isRobot ? <RobotDetail id={sel} api={api} toast={toast} /> : isAgv ? <AgvDetail id={sel} /> : <LineOverview />}
       {sel && <button className="btn small" onClick={() => useUI.getState().select(null)}>Cerrar detalle</button>}
-      <Twin />
-      <AutoPanel />
+      {panelsOpen && <Twin />}
+      {panelsOpen && <AutoPanel />}
     </aside>
   );
 }
@@ -274,11 +413,11 @@ function RightPanel({ api, toast }) {
 function AutoPanel() {
   const st = useNet((s) => s.state);
   if (!st?.settings?.autoMode) return null;
-  const d = st.auto?.decisions?.slice(0, 5) || [];
+  const d = st.auto?.decisions?.slice(0, 4) || [];
   return (
     <section>
       <h2>Modo automático <span className="chip ok">activo</span></h2>
-      {d.length ? d.map((x, i) => <p key={i} className="small"><b>{fmtClock(x.t, false)} · {x.area}</b> {x.text}</p>) : <p className="muted small">Coordinando pedidos, plan, compras, máquinas, logística y plantilla…</p>}
+      {d.length ? d.map((x, i) => <p key={i} className="small"><b>{fmtClock(x.t, false)} · {x.area}</b> {x.text}</p>) : <p className="muted small">Coordinando planta en tiempo real…</p>}
     </section>
   );
 }
@@ -294,31 +433,32 @@ function Twin() {
         <>
           <p className="small"><span className={`chip ${rec.status === 'PENDIENTE' ? 'warn' : rec.status === 'APROBADA' ? 'ok' : ''}`}>{rec.status}</span> {fmtClock(rec.at)}{rec.by ? ` · ${rec.by}` : ''}</p>
           {rec.items.map((it, i) => <p key={i} className="small">• {it.text}</p>)}
-          {rec.status === 'PENDIENTE' && <p className="muted small">La aprueba el jefe de turno desde su app (o la administración).</p>}
         </>
       )}
-      <p className="muted small">Paradas no programadas: <b>{st.kpi.unplanned}</b> · simultáneas: <b>{st.kpi.simultaneous}</b> · preventivos: <b>{st.kpi.maint}</b> · sin paradas: {fmtDur(st.kpi.sinceStop)}</p>
+      <p className="muted small">Paradas no prog.: <b>{st.kpi.unplanned}</b> · preventivos: <b>{st.kpi.maint}</b> · sin paradas: {fmtDur(st.kpi.sinceStop)}</p>
     </section>
   );
 }
 
-function Ticker() {
+function Ticker({ compact }) {
   const st = useNet((s) => s.state);
-  const ev = st?.events?.slice(0, 5) || [];
+  const ev = st?.events?.slice(0, compact ? 1 : 4) || [];
+  if (!ev.length) return null;
   return (
-    <footer className="ticker panel">
+    <footer className={`ticker panel ${compact ? 'compact' : ''}`}>
       {ev.map((e, i) => <span key={`${e.t}-${i}`} className={EV_CLASS[e.level] || ''}><b>{fmtClock(e.t, false)}</b> {e.msg}</span>)}
     </footer>
   );
 }
 
-// ── Modo edición ─────────────────────────────────────────────────────────────
+// ── Modo edición unificado ───────────────────────────────────────────────────
 function EditPanel({ api, usePlant, toast }) {
   const draft = useUI((s) => s.draft);
   const editZone = useUI((s) => s.editZone);
   const plant = usePlant();
   const placements = useNet((s) => s.scene?.placements);
   const [busy, setBusy] = useState(false);
+
   useEffect(() => {
     const key = (e) => {
       const { editZone: z, draft: d, setDraft } = useUI.getState();
@@ -331,7 +471,9 @@ function EditPanel({ api, usePlant, toast }) {
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, []);
+
   const changed = useMemo(() => ZONE_IDS.filter((id) => JSON.stringify(draft[id]) !== JSON.stringify(placements?.[id])), [draft, placements]);
+
   const apply = async () => {
     setBusy(true);
     const r = await api.action('applyLayout', { placements: draft });
@@ -340,13 +482,14 @@ function EditPanel({ api, usePlant, toast }) {
     toast('Distribución aplicada · la planta se reorganiza');
     useUI.getState().setEdit(false);
   };
+
   const rot = (id) => useUI.getState().setDraft({ ...draft, [id]: { ...draft[id], rot: (draft[id].rot + 1) % 4 } });
+
   return (
     <aside className="side right panel edit-panel">
       <section>
-        <h2>Modo edición</h2>
-        <p className="small">Arrastra una sección para moverla (rejilla de 1 m). <b>R</b> gira 90°, flechas = mover (⇧ ×5).</p>
-        <p className="muted small">La cinta se reenruta sola entre estaciones y los AGV recalculan sus rutas. Las zonas en rojo no son válidas.</p>
+        <h2>Editor de distribución</h2>
+        <p className="small">Arrastra cualquier sección sobre la planta (rejilla 1 m). Pulsa <b>R</b> para girar 90° o las flechas (⇧ ×5).</p>
       </section>
       <section>
         <h2>Secciones</h2>
@@ -355,40 +498,65 @@ function EditPanel({ api, usePlant, toast }) {
             <div key={id} className={`zone-item ${editZone === id ? 'on' : ''}`} onClick={() => { useUI.getState().setEditZone(id); focusZone(plant, id); }}>
               <i style={{ background: ZONES[id].color }} />{ZONES[id].short}
               <span className="right muted small">{draft[id].x}, {draft[id].z} · {draft[id].rot * 90}°</span>
-              {ZONES[id].movable ? <button className="btn icon" title="Girar 90°" onClick={(e) => { e.stopPropagation(); rot(id); }}>⟳</button> : <span className="chip">fija</span>}
+              {ZONES[id].movable ? (
+                <button className="btn icon ghost" title="Girar 90°" onClick={(e) => { e.stopPropagation(); rot(id); }}>
+                  <RotateCw size={13} />
+                </button>
+              ) : <span className="chip">fija</span>}
             </div>
           ))}
         </div>
       </section>
       <section>
         <h2>Validación</h2>
-        {plant.valid ? <p className="ok">✓ Distribución válida · cinta de {plant.conveyor.length.toFixed(1)} m</p>
-          : plant.errors.slice(0, 8).map((e, i) => <p key={i} className="err small">✕ {e.msg}</p>)}
-        <p className="muted small">{changed.length ? `${changed.length} sección(es) modificada(s): ${changed.join(', ')}` : 'Sin cambios'}</p>
+        {plant.valid ? (
+          <p className="ok small" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Check size={14} /> Distribución válida · cinta de {plant.conveyor.length.toFixed(1)} m
+          </p>
+        ) : plant.errors.slice(0, 6).map((e, i) => <p key={i} className="err small">✕ {e.msg}</p>)}
+        <p className="muted small">{changed.length ? `${changed.length} sección(es) modificada(s): ${changed.join(', ')}` : 'Sin cambios pendientes'}</p>
       </section>
       <div className="row">
         <button className="btn primary" disabled={!plant.valid || !changed.length || busy} onClick={apply}>Aplicar</button>
-        <button className="btn" onClick={() => useUI.getState().setDraft(structuredClone(DEFAULT_PLACEMENTS))}>Distribución inicial</button>
+        <button className="btn" onClick={() => useUI.getState().setDraft(structuredClone(DEFAULT_PLACEMENTS))}>Inicial</button>
         <button className="btn ghost" onClick={() => useUI.getState().setEdit(false)}>Cancelar</button>
       </div>
+      <a className="opt-link" href="/admin/#mejoras" target="_blank" rel="noreferrer">
+        <Sparkles size={14} />
+        <span>Optimizar distribución automáticamente en Admin →</span>
+      </a>
     </aside>
   );
 }
 
 export function Hud({ api, usePlant }) {
   const edit = useUI((s) => s.edit);
+  const xrError = useUI((s) => s.xrError);
   const plant = usePlant();
   const [msg, toast] = useToast();
+  // Vista simple por defecto: paneles plegados para disfrutar de la planta 3D sin ruido
+  const [panelsOpen, setPanelsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!xrError) return;
+    toast(xrError);
+    useUI.getState().setXrError(null);
+  }, [xrError, toast]);
+
   return (
     <div className="hud">
-      <TopBar api={api} toast={toast} />
-      {!edit && <LeftPanel plant={plant} />}
-      {edit ? <EditPanel api={api} usePlant={usePlant} toast={toast} /> : <RightPanel api={api} toast={toast} />}
-      {!edit && <Ticker />}
+      <TopBar api={api} toast={toast} panelsOpen={panelsOpen} setPanelsOpen={setPanelsOpen} />
+      {!edit && panelsOpen && <LeftPanel plant={plant} onClose={() => setPanelsOpen(false)} />}
+      {edit ? (
+        <EditPanel api={api} usePlant={usePlant} toast={toast} />
+      ) : (
+        <RightPanel api={api} toast={toast} panelsOpen={panelsOpen} onClose={() => setPanelsOpen(false)} />
+      )}
+      {!edit && <Ticker compact={!panelsOpen} />}
       {!edit && <CrisisBanner />}
       {!edit && <AskBubble />}
       {msg && <div className="toast panel">{msg}</div>}
-      {edit && <div className="edit-banner panel">MODO EDICIÓN · los cambios no se aplican hasta pulsar «Aplicar»</div>}
+      {edit && <div className="edit-banner panel">Modo edición · arrastra secciones o pulsa R para girar · guarda con «Aplicar»</div>}
     </div>
   );
 }

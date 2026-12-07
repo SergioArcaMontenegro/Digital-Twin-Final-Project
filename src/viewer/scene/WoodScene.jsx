@@ -4,13 +4,14 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
-import { ROLES, LAYERS_PER_STACK, SPECIES_IDS } from '../../../shared/config.js';
+import { LAYERS_PER_STACK, SPECIES_IDS } from '../../../shared/config.js';
 import { ZONES } from '../../../shared/zones.js';
 import { live } from '../../net/client.js';
 import { tickAlpha, lerp, lerpAngle } from '../clock.js';
 import { useUI } from '../ui.js';
 import { useStack, sMat } from './Machines.jsx';
 import { HangingSign } from './common.jsx';
+import { VRAgvBadge } from '../xr/VRBadges.jsx';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const qColor = (q) => (q === null || q === undefined ? '#3ddc84' : q < 0.7 ? '#ff5a4a' : q < 0.85 ? '#ffb020' : '#3ddc84');
@@ -24,10 +25,9 @@ function Wheel({ x, z, r = 0.22, w = 0.18 }) {
 export function Forklift({ index, id }) {
   const g = useRef(null), body = useRef(null), carriage = useRef(null), beacon = useRef(null), spot = useRef(null), stackG = useRef(null), tag = useRef(null);
   const stack = useStack(LAYERS_PER_STACK);
-  const showLabels = useUI((s) => s.showLabels);
+  const showLabels = useUI((s) => s.showLabels && !s.xrPresenting);
   const select = useUI((s) => s.select);
   const selected = useUI((s) => s.selected === id);
-  const vest = ROLES.carretillero.color;
   useFrame(({ clock }) => {
     const a = L()?.agvs?.[index]; if (!a || !g.current) return;
     const p = live.prev?.logistics?.agvs?.find((x) => x.id === id), k = tickAlpha();
@@ -43,17 +43,12 @@ export function Forklift({ index, id }) {
     if (tag.current) tag.current.querySelector('span').textContent = a.wait || a.mission;
   });
   return (
-    <group ref={g} onClick={(e) => { e.stopPropagation(); select(id); }}>
+    <group ref={g} userData={{ xrSelectId: id }} onClick={(e) => { e.stopPropagation(); select(id); }}>
       <group ref={body}>
         <mesh position={[-0.45, 0.55, 0]} castShadow><boxGeometry args={[1.9, 0.7, 1.15]} /><meshStandardMaterial color="#d9480f" metalness={0.25} roughness={0.5} /></mesh>
         <mesh position={[-1.3, 0.65, 0]} castShadow><boxGeometry args={[0.45, 0.9, 1.1]} /><meshStandardMaterial color="#3b3f45" metalness={0.4} /></mesh>
         <mesh position={[-0.55, 1.05, 0]}><boxGeometry args={[0.5, 0.12, 0.5]} /><meshStandardMaterial color="#222" /></mesh>
         <mesh position={[-0.75, 1.3, 0]}><boxGeometry args={[0.1, 0.5, 0.45]} /><meshStandardMaterial color="#222" /></mesh>
-        <group position={[-0.5, 1.12, 0]}>
-          <mesh position={[0, 0.38, 0]} castShadow><capsuleGeometry args={[0.18, 0.4, 4, 10]} /><meshStandardMaterial color={vest} /></mesh>
-          <mesh position={[0.02, 0.86, 0]} castShadow><sphereGeometry args={[0.13, 14, 12]} /><meshStandardMaterial color="#e2b48a" /></mesh>
-          <mesh position={[0.02, 0.92, 0]}><sphereGeometry args={[0.145, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial color="#f2b705" /></mesh>
-        </group>
         {[[-1.05, 0.5], [-1.05, -0.5], [0.2, 0.5], [0.2, -0.5]].map(([x, z]) => <mesh key={`${x}${z}`} position={[x, 1.55, z]}><boxGeometry args={[0.06, 1.2, 0.06]} /><meshStandardMaterial color="#2b2d31" /></mesh>)}
         <mesh position={[-0.42, 2.15, 0]}><boxGeometry args={[1.35, 0.06, 1.1]} /><meshStandardMaterial color="#2b2d31" /></mesh>
         <Wheel x={-1.05} z={0.5} /><Wheel x={-1.05} z={-0.5} /><Wheel x={0.25} z={0.5} r={0.28} /><Wheel x={0.25} z={-0.5} r={0.28} />
@@ -69,9 +64,10 @@ export function Forklift({ index, id }) {
       </group>
       {showLabels && (
         <Html position={[0, 3.1, 0]} center distanceFactor={10} zIndexRange={[5, 0]}>
-          <div ref={tag} className="agv-tag" onClick={() => select(id)}><b>{id} · carretillero</b><span /></div>
+          <div ref={tag} className="agv-tag" onClick={() => select(id)}><b>{id} · carretilla</b><span /></div>
         </Html>
       )}
+      <VRAgvBadge agvIndex={index} id={id} position={[0, 3.1, 0]} />
     </group>
   );
 }

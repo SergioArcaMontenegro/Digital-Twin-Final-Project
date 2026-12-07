@@ -69,14 +69,21 @@ export class Line {
     this.lastCycle = 0;
     this.cycleHist = [];
     this.cycleStart = w.t;
-    for (let i = 0; i < this.slots.length; i++) if (this.slots[i]) this.slots[i].s0 = this.slots[i].s1 = this.stationS(i);
+    for (let i = 0; i < this.slots.length; i++) if (this.slots[i]) {
+      this.slots[i].s0 = this.slots[i].s1 = this.stationS(i);
+      this.slots[i].t0 = this.slots[i].t1 = w.t;
+    }
   }
 
   serialize() { return { uid: this.uid, slots: this.slots.map((t) => (t ? { ...t, picked: false } : null)) }; }
 
   stationS(i) { return this.w.plant.stations[i].s; }
   get idle() { return this.slots.every((t) => !t); }
-  trayAt(st) { const i = LINE_STATIONS.indexOf(st); return i >= 0 && this.phase === 'WORK' ? this.slots[i] : null; }
+  trayAt(st) {
+    const i = LINE_STATIONS.indexOf(st);
+    const tr = i >= 0 ? this.slots[i] : null;
+    return tr && this.w.t >= (tr.t1 || 0) ? tr : null;
+  }
 
   transferEstimate() {
     let g = 0;
@@ -112,7 +119,7 @@ export class Line {
   replan(cellId) {
     const i = LINE_STATIONS.indexOf(cellId);
     const info = this.work[cellId];
-    if (this.phase !== 'WORK' || !info || info.kind !== 'CELL' || info.done) return;
+    if (!info || info.kind !== 'CELL' || info.done || !this.slots[i]) return;
     const w = this.w;
     const prog = clamp((w.t - info.start) / Math.max(1e-6, info.cycle), 0, 1);
     const active = w.twin.active(cellId);
@@ -121,39 +128,51 @@ export class Line {
     Object.assign(info, { times, cycle, active: active.map((a) => ({ index: a.index, share: a.share, v: a.v, id: a.id })), start: w.t - prog * cycle });
   }
 
+  /**
+   * Flujo continuo asíncrono (pipeline): cada estación procesa su bandeja de forma
+   * independiente y, en cuanto termina, la envía a la siguiente estación si está libre;
+   * acto seguido la estación anterior (p. ej. cepillado) recoge una nueva pieza sin
+   * esperar a que el resto de la línea termine.
+   */
   step(h) {
     const w = this.w, t = w.t;
+    const last = LINE_STATIONS.length - 1;
     for (const r of Object.values(w.twin.robots)) r.working = false;
 
-    if (this.phase === 'TRANSFER') {
-      if (t - this.phaseStart >= this.transferDur) {
-        for (let i = 0; i < this.slots.length; i++) if (this.slots[i]) this.slots[i].s0 = this.slots[i].s1 = this.stationS(i);
-        this.phase = 'WORK'; this.phaseStart = t; this.work = {};
-        this.lastCycle = t - this.cycleStart; this.cycleStart = t;
-        this.cycleHist.push(this.lastCycle); if (this.cycleHist.length > 30) this.cycleHist.shift();
-      }
-      return;
-    }
-
-    // ── fase WORK ──
-    let allDone = true;
     this.blocked = '';
-    for (let i = 0; i < LINE_STATIONS.length; i++) {
+
+    // 1 · Avanzar el trabajo independiente de cada estación que ya tiene su bandeja parada
+    for (let i = 0; i <= last; i++) {
       const st = LINE_STATIONS[i], tray = this.slots[i];
-      if (!tray) continue;
-      if (st === 'PAL') { if (!tray.picked) { allDone = false; if (!this.blocked && t - this.phaseStart > 30) this.blocked = 'Paletizador ocupado'; } continue; }
+      if (!tray) { delete this.work[st]; continue; }
+      if (t < (tray.t1 || 0)) { delete this.work[st]; continue; }   // bandeja en tránsito hacia esta estación
+      tray.s0 = tray.s1 = this.stationS(i);
+
+      if (st === 'PAL') {
+        if (!tray.picked && t - (tray.t1 || 0) > 30) this.blocked ||= 'Paletizador ocupado';
+        continue;
+      }
+
+      if (!this.needs(st, tray)) {
+        this.work[st] = { done: true };
+        continue;
+      }
+
       let info = this.work[st];
       if (!info || info.wait) {
         info = this.startStation(i);
-        if (!info) continue;
+        if (!info) { this.work[st] = { done: true }; continue; }
         this.work[st] = info;
-        if (info.wait) { allDone = false; this.blocked ||= info.wait; continue; }
+        if (info.wait) { this.blocked ||= info.wait; continue; }
       }
       if (info.done) continue;
+
       const el = t - info.start;
-      if (info.kind === 'CELL') for (const a of info.active) if (el < info.times[a.index]) {
-        const r = w.twin.robots[a.id];
-        if (r && r.status === 'RUN') r.working = true;
+      if (info.kind === 'CELL') {
+        for (const a of info.active) if (el < info.times[a.index]) {
+          const r = w.twin.robots[a.id];
+          if (r && r.status === 'RUN') r.working = true;
+        }
       }
       if (el >= info.cycle) {
         info.done = true;
@@ -163,43 +182,66 @@ export class Line {
           for (const a of info.active) { const r = w.twin.robots[a.id]; if (r) r.cycles++; }
         }
         w.countZone(st, 1);
-      } else allDone = false;
+      }
     }
-    if (!allDone) { if (this.blocked) this.stopSec += h; return; }
-    if (t - this.phaseStart < w.settings.pace - this.lastTransfer && !this.idle) return;
 
-    // ── ¿avanzar? ──
-    const last = this.slots.length - 1;
-    if (this.slots[last]) return;                                   // aún no se ha recogido
-    const next = w.staff.postStaffed('CEP') ? w.eco.nextUnit() : null;
-    if (this.idle && !next) { this.blocked = w.eco.plan.some((p) => p.status !== 'CANCELADA' && p.started < p.qty) ? (w.staff.postStaffed('CEP') ? 'Esperando madera seca en la cepilladora' : 'Sin cepillador') : ''; this.phaseStart = t; return; }
-    let dur = 0;
+    // 2 · Transferir de forma fluida cada bandeja terminada a la siguiente estación libre (de atrás adelante)
     for (let i = last - 1; i >= 0; i--) {
-      const tr = this.slots[i];
-      if (!tr) continue;
-      tr.s0 = this.stationS(i); tr.s1 = this.stationS(i + 1);
-      this.slots[i + 1] = tr; this.slots[i] = null; tr.station = LINE_STATIONS[i + 1];
-      dur = Math.max(dur, (tr.s1 - tr.s0) / V_LINE);
+      const st = LINE_STATIONS[i], tray = this.slots[i];
+      if (!tray || t < (tray.t1 || 0)) continue;
+      const finished = !this.needs(st, tray) || !!this.work[st]?.done;
+      if (!finished || this.slots[i + 1]) continue;
+
+      const s0 = this.stationS(i), s1 = this.stationS(i + 1);
+      const dur = Math.max(0.8, (s1 - s0) / V_LINE);
+      tray.s0 = s0; tray.s1 = s1;
+      tray.t0 = t; tray.t1 = t + dur;
+      tray.station = LINE_STATIONS[i + 1];
+      this.slots[i + 1] = tray;
+      this.slots[i] = null;
+      delete this.work[st];
+
+      if (i === last - 1) {
+        if (this.cycleStart !== undefined) {
+          this.lastCycle = t - this.cycleStart;
+          this.cycleHist.push(this.lastCycle);
+          if (this.cycleHist.length > 30) this.cycleHist.shift();
+        }
+        this.cycleStart = t;
+      }
     }
-    if (next) {
-      const tr = { uid: this.uid++, ...next, done: [], station: 'CEP', s0: Math.max(0, this.stationS(0) - 4.5), s1: this.stationS(0), picked: false };
-      this.slots[0] = tr;
-      dur = Math.max(dur, (tr.s1 - tr.s0) / V_LINE);
+
+    // 3 · En cuanto Cepillado (slot 0) quede libre, recoger inmediatamente la siguiente pieza
+    if (!this.slots[0]) {
+      const next = w.staff.postStaffed('CEP') ? w.eco.nextUnit() : null;
+      if (next) {
+        const s1 = this.stationS(0), s0 = Math.max(0, s1 - 4.5);
+        const dur = Math.max(0.8, (s1 - s0) / V_LINE);
+        this.slots[0] = {
+          uid: this.uid++, ...next, done: [], station: 'CEP',
+          s0, s1, t0: t, t1: t + dur, picked: false,
+        };
+        if (this.cycleStart === undefined) this.cycleStart = t;
+      } else if (this.idle) {
+        this.blocked ||= w.eco.plan.some((p) => p.status !== 'CANCELADA' && p.started < p.qty)
+          ? (w.staff.postStaffed('CEP') ? 'Esperando madera seca en la cepilladora' : 'Sin cepillador')
+          : '';
+      }
     }
-    if (this.idle) return;
-    if (this.cycleStart === undefined) this.cycleStart = t;
-    this.phase = 'TRANSFER'; this.phaseStart = t; this.transferDur = dur + 1.2; this.lastTransfer = this.transferDur; this.work = {};
+
+    if (this.blocked) this.stopSec += h;
+    this.phase = this.slots.some((tr) => tr && t < (tr.t1 || 0)) ? 'TRANSFER' : 'WORK';
   }
 
   snapshot() {
     const work = {};
     for (const [st, info] of Object.entries(this.work)) {
       if (info.wait) work[st] = { wait: info.wait };
-      else work[st] = { kind: info.kind, start: info.start, cycle: info.cycle, times: info.times, active: info.active, product: info.product, done: !!info.done };
+      else if (info.kind) work[st] = { kind: info.kind, start: info.start, cycle: info.cycle, times: info.times, active: info.active, product: info.product, done: !!info.done };
     }
     return {
       phase: this.phase, phaseStart: this.phaseStart, transferDur: this.transferDur, blocked: this.blocked,
-      trays: this.slots.map((t) => (t ? { uid: t.uid, product: t.product, species: t.species, tone: t.tone, route: t.route, done: t.done, station: t.station, s0: t.s0, s1: t.s1, picked: t.picked, orderId: t.orderId, poId: t.poId } : null)),
+      trays: this.slots.map((t) => (t ? { uid: t.uid, product: t.product, species: t.species, tone: t.tone, route: t.route, done: t.done, station: t.station, s0: t.s0, s1: t.s1, t0: t.t0 || 0, t1: t.t1 || 0, picked: t.picked, orderId: t.orderId, poId: t.poId } : null)),
       work, lastCycle: this.lastCycle,
       avgCycle: this.cycleHist.length ? this.cycleHist.reduce((a, b) => a + b, 0) / this.cycleHist.length : 0,
     };
@@ -251,6 +293,10 @@ export class World {
     this.forks = null;
     this.line = new Line(this, s.line);
     this.auto = new Autopilot(this, s.auto);
+    // Migrar estados guardados con la distribución inicial v1 a la distribución mejorada
+    if (saved && (!s.layoutVersion || s.layoutVersion === 1) && s.placements && JSON.stringify(s.placements) !== JSON.stringify(DEFAULT_PLACEMENTS)) {
+      this.applyLayout(DEFAULT_PLACEMENTS);
+    }
     this.acc = 0;
     this.lastHour = Math.floor(this.t / 3600);
     this.recAt = s.recAt ?? (saved ? null : this.t + 15 * 60);
@@ -348,8 +394,10 @@ export class World {
     this.plant = p;
     this.placements = p.placements;
     this.layoutVersion++;
-    for (let i = 0; i < this.line.slots.length; i++) { const tr = this.line.slots[i]; if (tr) tr.s0 = tr.s1 = this.line.stationS(i); }
-    if (this.line.phase === 'TRANSFER') this.line.transferDur = 0;
+    for (let i = 0; i < this.line.slots.length; i++) {
+      const tr = this.line.slots[i];
+      if (tr) { tr.s0 = tr.s1 = this.line.stationS(i); tr.t0 = tr.t1 = this.t; }
+    }
     this.logistics.relayout();
     for (const a of Object.values(this.staff.avatars)) { a.tgt = null; if (!p.nav.isFree(a.x, a.z)) { const f = p.nav.nearestFree(a.x, a.z); if (f) [a.x, a.z] = p.nav.center(f[0], f[1]); } }
     this.log('ok', `Distribución de la planta actualizada (versión ${this.layoutVersion}) · cinta de ${p.conveyor.length.toFixed(1)} m`);

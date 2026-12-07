@@ -1,5 +1,5 @@
 // AGVs y personas (coordenadas de mundo, interpoladas entre instantáneas).
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
@@ -9,115 +9,559 @@ import { tickAlpha, lerp, lerpAngle } from '../clock.js';
 import { useUI } from '../ui.js';
 import { useStack, PalletBlock } from './Machines.jsx';
 import { Forklift } from './WoodScene.jsx';
+import { VRAgvBadge } from '../xr/VRBadges.jsx';
 
-const BEACON = { MOVING: '#39d353', WAIT: '#ffb020', ACTION: '#2f8cff', IDLE: '#7fdcff' };
+const BEACON = { MOVING: '#22c55e', WAIT: '#f59e0b', ACTION: '#38bdf8', IDLE: '#60a5fa' };
 const agvNow = (i) => live.tick?.logistics?.agvs?.[i];
 const agvPrev = (i, id) => live.prev?.logistics?.agvs?.find((a) => a.id === id);
 
-function Wheel({ x, z, r = 0.14 }) {
-  return <mesh position={[x, r, z]} rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[r, r, 0.1, 18]} /><meshStandardMaterial color="#151515" /></mesh>;
+/** Textura procedural de franjas de seguridad amarillo/negro para paragolpes AGV. */
+let _hazardTex = null;
+function getHazardTexture() {
+  if (_hazardTex) return _hazardTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillStyle = '#181c22';
+  for (let x = -64; x < 320; x += 48) {
+    ctx.beginPath();
+    ctx.moveTo(x, 64);
+    ctx.lineTo(x + 24, 64);
+    ctx.lineTo(x + 56, 0);
+    ctx.lineTo(x + 32, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(2, 1);
+  tex.anisotropy = 4;
+  _hazardTex = tex;
+  return tex;
+}
+
+/** Textura de proyección de seguridad "Blue-Spot" en el suelo delante del AGV. */
+let _blueSpotTex = null;
+function getBlueSpotTexture() {
+  if (_blueSpotTex) return _blueSpotTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+  // Halo suave
+  const g = ctx.createRadialGradient(128, 128, 14, 128, 128, 118);
+  g.addColorStop(0, 'rgba(56, 189, 248, 0.78)');
+  g.addColorStop(0.55, 'rgba(14, 165, 233, 0.34)');
+  g.addColorStop(1, 'rgba(14, 165, 233, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  // Flecha direccional luminosa apuntando hacia +X (en plano rotado)
+  ctx.fillStyle = 'rgba(224, 242, 254, 0.95)';
+  ctx.beginPath();
+  ctx.moveTo(212, 128);
+  ctx.lineTo(132, 66);
+  ctx.lineTo(132, 98);
+  ctx.lineTo(66, 98);
+  ctx.lineTo(66, 158);
+  ctx.lineTo(132, 158);
+  ctx.lineTo(132, 190);
+  ctx.closePath();
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _blueSpotTex = tex;
+  return tex;
+}
+
+/** Placa lateral de identificación impresa en el chasis del AGV. */
+function makeAgvDecalTexture(id, accent) {
+  const c = document.createElement('canvas');
+  c.width = 384;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#141c26';
+  ctx.fillRect(0, 0, 384, 96);
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 18, 96);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 50px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(id, 34, 48);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '700 22px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('AMR · AUTÓNOMO', 366, 48);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Rueda industrial con neumático de poliuretano y llanta metálica. */
+function AgvWheel({ wheelRef, x, z, r = 0.16, w = 0.11 }) {
+  return (
+    <group ref={wheelRef} position={[x, r, z]}>
+      <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+        <cylinderGeometry args={[r, r, w, 20]} />
+        <meshStandardMaterial color="#1a1e24" roughness={0.82} metalness={0.12} />
+      </mesh>
+      {/* Llanta central */}
+      <mesh rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[r * 0.56, r * 0.56, w + 0.012, 16]} />
+        <meshStandardMaterial color="#94a3b8" metalness={0.78} roughness={0.28} />
+      </mesh>
+      {/* Barra de radio visible para apreciar claramente el giro de la rueda */}
+      <mesh position={[0, 0, 0]}>
+        <boxGeometry args={[r * 0.96, r * 0.18, w + 0.018]} />
+        <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.35} />
+      </mesh>
+    </group>
+  );
 }
 
 function Agv({ index, id, type }) {
-  const g = useRef(null), body = useRef(null), plate = useRef(null), beacon = useRef(null), field = useRef(null);
-  const carriage = useRef(null), stackG = useRef(null), tag = useRef(null), lidar = useRef(null), batt = useRef(null);
-  const showLabels = useUI((s) => s.showLabels);
+  const g = useRef(null);
+  const body = useRef(null);
+  const plate = useRef(null);
+  const pistonA = useRef(null);
+  const pistonB = useRef(null);
+  const beacon = useRef(null);
+  const ledMats = useRef([]);
+  const field = useRef(null);
+  const blueSpot = useRef(null);
+  const carriage = useRef(null);
+  const stackG = useRef(null);
+  const tag = useRef(null);
+  const lidar = useRef(null);
+  const lidar2 = useRef(null);
+  const batt = useRef(null);
+  const wheels = useRef([]);
+  const prevPos = useRef(null);
+
+  const showLabels = useUI((s) => s.showLabels && !s.xrPresenting);
+  const xrPresenting = useUI((s) => s.xrPresenting);
   const select = useUI((s) => s.select);
   const selected = useUI((s) => s.selected === id);
   const isFork = type === 'fork';
   const stack = useStack(LAYERS_PER_STACK);
   const lineRef = useRef(null);
+
+  const color = { 'AGV-A': '#f59e0b', 'AGV-B': '#10b981', 'AGV-C': '#f97316', 'AGV-D': '#3b82f6' }[id] || '#38bdf8';
+  const hazardTex = useMemo(() => getHazardTexture(), []);
+  const spotTex = useMemo(() => getBlueSpotTexture(), []);
+  const decalTex = useMemo(() => makeAgvDecalTexture(id, color), [id, color]);
+  useEffect(() => () => decalTex.dispose(), [decalTex]);
+
   useFrame(({ clock }, dt) => {
-    const a = agvNow(index); if (!a || !g.current) return;
-    const p = agvPrev(index, id), k = tickAlpha();
-    const x = p ? lerp(p.x, a.x, k) : a.x, z = p ? lerp(p.z, a.z, k) : a.z, h = p ? lerpAngle(p.h, a.h, k) : a.h;
+    const a = agvNow(index);
+    if (!a || !g.current) return;
+    const p = agvPrev(index, id);
+    const k = tickAlpha();
+    const x = p ? lerp(p.x, a.x, k) : a.x;
+    const z = p ? lerp(p.z, a.z, k) : a.z;
+    const h = p ? lerpAngle(p.h, a.h, k) : a.h;
+
     g.current.position.set(x, 0, z);
     body.current.rotation.y = h;
-    const col = BEACON[a.state] ?? '#fff';
-    beacon.current.material.color.set(col);
-    beacon.current.material.emissive.set(col);
-    beacon.current.material.emissiveIntensity = a.state === 'WAIT' ? (Math.sin(clock.elapsedTime * 8) > 0 ? 2 : 0.2) : 1.5;
-    field.current.visible = a.state === 'MOVING' || a.state === 'WAIT';
-    field.current.material.color.set(a.state === 'WAIT' ? '#ffb020' : '#39d353');
-    if (lidar.current) lidar.current.rotation.y += dt * 12;
-    if (batt.current) { batt.current.scale.x = Math.max(0.02, a.battery / 100); batt.current.material.color.set(a.battery < 25 ? '#ff5a4a' : '#3ddc84'); }
+
+    // Girar ruedas según la distancia recorrida real
+    if (prevPos.current) {
+      const dx = x - prevPos.current[0];
+      const dz = z - prevPos.current[1];
+      const dist = Math.hypot(dx, dz);
+      if (dist > 1e-4) {
+        const fwd = dx * Math.cos(h) - dz * Math.sin(h);
+        const dir = fwd >= 0 ? -1 : 1;
+        const spin = (dist / (isFork ? 0.16 : 0.14)) * dir;
+        for (const w of wheels.current) if (w) w.rotation.z += spin;
+      }
+    }
+    prevPos.current = [x, z];
+
+    const col = BEACON[a.state] ?? '#38bdf8';
+    const isMoving = a.state === 'MOVING';
+    const isWait = a.state === 'WAIT';
+    const pulse = isWait
+      ? (Math.sin(clock.elapsedTime * 9) > 0 ? 2.6 : 0.25)
+      : isMoving
+        ? 1.55 + 0.45 * Math.sin(clock.elapsedTime * 5)
+        : 0.9;
+
+    if (beacon.current) {
+      beacon.current.material.color.set(col);
+      beacon.current.material.emissive.set(col);
+      beacon.current.material.emissiveIntensity = pulse;
+    }
+    for (const m of ledMats.current) {
+      if (!m) continue;
+      m.color.set(col);
+      m.emissive.set(col);
+      m.emissiveIntensity = pulse * 0.85;
+    }
+
+    if (field.current) {
+      field.current.visible = isMoving || isWait;
+      field.current.material.color.set(isWait ? '#f59e0b' : '#22c55e');
+      field.current.material.opacity = isWait ? 0.26 : 0.18 + 0.05 * Math.sin(clock.elapsedTime * 6);
+    }
+    if (blueSpot.current) {
+      blueSpot.current.visible = isMoving;
+      if (isMoving) {
+        const sc = 1 + 0.08 * Math.sin(clock.elapsedTime * 6);
+        blueSpot.current.scale.set(sc, sc, 1);
+      }
+    }
+
+    if (lidar.current) lidar.current.rotation.y += dt * 14;
+    if (lidar2.current) lidar2.current.rotation.y -= dt * 14;
+
+    if (batt.current) {
+      batt.current.scale.x = Math.max(0.03, a.battery / 100);
+      batt.current.material.color.set(a.battery < 25 ? '#ef4444' : a.battery < 50 ? '#f59e0b' : '#22c55e');
+    }
+
     if (!isFork) {
       const lift = p ? lerp(p.lift, a.lift, k) : a.lift;
-      plate.current.position.y = 0.32 + lift * 0.14;
-      stackG.current.visible = a.load?.kind === 'stack';
-      if (a.load?.kind === 'stack') stack.set(Math.ceil(a.load.boards / 6), a.load.species, a.load.dry);
-      stackG.current.position.y = 0.45 + lift * 0.05;
-    } else {
-      carriage.current.position.y = 0.1 + (p ? lerp(p.liftH, a.liftH, k) : a.liftH);
-      carriage.current.position.x = 0.95 + (p ? lerp(p.reach, a.reach, k) : a.reach) * (a.reachTo || 1.2);
+      if (plate.current) plate.current.position.y = 0.42 + lift * 0.16;
+      if (pistonA.current) pistonA.current.scale.y = 1 + lift * 0.9;
+      if (pistonB.current) pistonB.current.scale.y = 1 + lift * 0.9;
+      if (stackG.current) {
+        stackG.current.visible = a.load?.kind === 'stack';
+        if (a.load?.kind === 'stack') stack.set(Math.ceil(a.load.boards / 6), a.load.species, a.load.dry);
+        stackG.current.position.y = 0.48 + lift * 0.16;
+      }
+    } else if (carriage.current) {
+      carriage.current.position.y = 0.12 + (p ? lerp(p.liftH, a.liftH, k) : a.liftH);
+      carriage.current.position.x = 0.98 + (p ? lerp(p.reach, a.reach, k) : a.reach) * (a.reachTo || 1.2);
     }
+
     if (tag.current) {
       tag.current.dataset.state = a.state;
       tag.current.querySelector('span').textContent = a.state === 'WAIT' ? a.wait : a.mission;
     }
-    // ruta planificada (A*) del AGV seleccionado o de todos si se muestran etiquetas
+
+    // Ruta planificada (A*): visible si está seleccionado, con etiquetas, o en VR mientras se mueve
     if (lineRef.current) {
-      const show = (selected || showLabels) && a.path && a.path.length > 1;
+      const show = (selected || showLabels || (xrPresenting && isMoving)) && a.path && a.path.length > 1;
       lineRef.current.visible = !!show;
       if (show) {
-        const pts = a.path.map(([px, pz]) => new THREE.Vector3(px, 0.05, pz));
+        const pts = a.path.map(([px, pz]) => new THREE.Vector3(px, 0.04, pz));
         lineRef.current.geometry.setPositions(pts.flatMap((v) => [v.x, v.y, v.z]));
       }
     }
   });
-  const color = { 'AGV-A': '#f2b705', 'AGV-B': '#3ddc84', 'AGV-C': '#f28c28', 'AGV-D': '#2f8cff' }[id];
+
   return (
     <>
-      <Line ref={lineRef} points={[[0, 0, 0], [0.01, 0, 0]]} color={color} lineWidth={2} dashed dashSize={0.6} gapSize={0.35} transparent opacity={0.85} />
+      <Line ref={lineRef} points={[[0, 0, 0], [0.01, 0, 0]]} color={color} lineWidth={2.5} dashed dashSize={0.7} gapSize={0.35} transparent opacity={0.85} />
       <group ref={g} userData={{ xrSelectId: id }} onClick={(e) => { e.stopPropagation(); select(id); }}>
         <group ref={body}>
           {isFork ? (
+            /* ── CARRETILLA AUTÓNOMA INDUSTRIAL (AGV-C / AGV-D) ── */
             <group>
-              <mesh position={[-0.35, 0.42, 0]} castShadow><boxGeometry args={[1.3, 0.7, 1.1]} /><meshStandardMaterial color="#e9eaec" metalness={0.2} roughness={0.5} /></mesh>
-              <mesh position={[-0.35, 0.79, 0]} castShadow><boxGeometry args={[1.25, 0.06, 1.05]} /><meshStandardMaterial color={color} /></mesh>
-              {[-0.45, 0.45].map((z) => <mesh key={z} position={[0.62, 1.4, z]} castShadow><boxGeometry args={[0.1, 2.7, 0.1]} /><meshStandardMaterial color="#3b3f45" metalness={0.6} /></mesh>)}
-              <mesh position={[0.62, 2.72, 0]}><boxGeometry args={[0.12, 0.1, 1.0]} /><meshStandardMaterial color="#3b3f45" /></mesh>
-              {[-0.45, 0.45].map((z) => <mesh key={`l${z}`} position={[0.55, 0.1, z]} castShadow><boxGeometry args={[1.0, 0.12, 0.14]} /><meshStandardMaterial color="#3b3f45" /></mesh>)}
-              <Wheel x={-0.8} z={0.45} /><Wheel x={-0.8} z={-0.45} /><Wheel x={0.95} z={0.45} r={0.08} /><Wheel x={0.95} z={-0.45} r={0.08} />
-              <group ref={carriage} position={[0.95, 0.1, 0]}>
-                <mesh position={[-0.25, 0.35, 0]}><boxGeometry args={[0.08, 0.7, 0.95]} /><meshStandardMaterial color="#2b2d31" /></mesh>
-                {[-0.3, 0.3].map((z) => <mesh key={z} position={[0.35, 0.02, z]} castShadow><boxGeometry args={[1.15, 0.05, 0.12]} /><meshStandardMaterial color="#2b2d31" metalness={0.6} /></mesh>)}
+              {/* Chasis inferior blindado */}
+              <mesh position={[-0.38, 0.28, 0]} castShadow receiveShadow>
+                <boxGeometry args={[1.48, 0.34, 1.18]} />
+                <meshStandardMaterial color="#1f2937" metalness={0.58} roughness={0.38} />
+              </mesh>
+              {/* Carrocería superior industrial en blanco perla metálico */}
+              <mesh position={[-0.42, 0.66, 0]} castShadow receiveShadow>
+                <boxGeometry args={[1.32, 0.44, 1.12]} />
+                <meshStandardMaterial color="#edf1f5" metalness={0.28} roughness={0.34} />
+              </mesh>
+              {/* Contrapeso trasero curvo/biselado grafito */}
+              <mesh position={[-1.08, 0.56, 0]} castShadow>
+                <boxGeometry args={[0.26, 0.68, 1.14]} />
+                <meshStandardMaterial color="#273242" metalness={0.55} roughness={0.42} />
+              </mesh>
+              {/* Paragolpes trasero de seguridad con franjas amarillo/negro */}
+              <mesh position={[-1.22, 0.22, 0]}>
+                <boxGeometry args={[0.04, 0.16, 1.16]} />
+                <meshStandardMaterial map={hazardTex} roughness={0.55} />
+              </mesh>
+              {/* Capó superior de color corporativo + rejillas laterales */}
+              <mesh position={[-0.42, 0.91, 0]} castShadow>
+                <boxGeometry args={[1.26, 0.08, 1.06]} />
+                <meshStandardMaterial color={color} metalness={0.32} roughness={0.36} />
+              </mesh>
+              {/* Bandas LED laterales de estado */}
+              {[-0.575, 0.575].map((sz, i) => (
+                <mesh key={`fled-${sz}`} position={[-0.42, 0.46, sz]}>
+                  <boxGeometry args={[1.18, 0.045, 0.02]} />
+                  <meshStandardMaterial
+                    ref={(r) => { ledMats.current[i] = r; }}
+                    color="#22c55e" emissive="#22c55e" emissiveIntensity={1.4} toneMapped={false}
+                  />
+                </mesh>
+              ))}
+              {/* Placas identificativas laterales */}
+              {[-0.565, 0.565].map((sz) => (
+                <mesh key={`fdec-${sz}`} position={[-0.42, 0.69, sz]} rotation={[0, sz > 0 ? 0 : Math.PI, 0]}>
+                  <planeGeometry args={[0.78, 0.19]} />
+                  <meshBasicMaterial map={decalTex} toneMapped={false} />
+                </mesh>
+              ))}
+              {/* Faros LED delanteros y pilotos traseros rojos */}
+              {[-0.42, 0.42].map((sz) => (
+                <group key={`fl-${sz}`}>
+                  <mesh position={[0.37, 0.36, sz]}>
+                    <boxGeometry args={[0.04, 0.08, 0.16]} />
+                    <meshStandardMaterial color="#ffffff" emissive="#e0f2fe" emissiveIntensity={2.2} toneMapped={false} />
+                  </mesh>
+                  <mesh position={[-1.22, 0.72, sz]}>
+                    <boxGeometry args={[0.03, 0.09, 0.18]} />
+                    <meshStandardMaterial color="#ef4444" emissive="#ef4444" emissiveIntensity={1.8} toneMapped={false} />
+                  </mesh>
+                </group>
+              ))}
+
+              {/* Patas estabilizadoras delanteras (straddle legs) */}
+              {[-0.46, 0.46].map((z) => (
+                <mesh key={`l${z}`} position={[0.58, 0.11, z]} castShadow>
+                  <boxGeometry args={[1.08, 0.14, 0.16]} />
+                  <meshStandardMaterial color="#2b3544" metalness={0.68} roughness={0.34} />
+                </mesh>
+              ))}
+
+              {/* Mástil dúplex con cilindro hidráulico central y travesaños */}
+              {[-0.44, 0.44].map((z) => (
+                <mesh key={`m${z}`} position={[0.62, 1.48, z]} castShadow>
+                  <boxGeometry args={[0.12, 2.84, 0.11]} />
+                  <meshStandardMaterial color="#2b3544" metalness={0.72} roughness={0.3} />
+                </mesh>
+              ))}
+              <mesh position={[0.62, 1.38, 0]} castShadow>
+                <cylinderGeometry args={[0.045, 0.05, 2.45, 14]} />
+                <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.18} />
+              </mesh>
+              {[0.75, 1.75, 2.86].map((my) => (
+                <mesh key={my} position={[0.62, my, 0]}>
+                  <boxGeometry args={[0.13, 0.09, 0.96]} />
+                  <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.34} />
+                </mesh>
+              ))}
+
+              {/* Arco superior de protección y sensores */}
+              {[-0.48, 0.48].map((z) => (
+                <mesh key={`ap${z}`} position={[-0.78, 1.56, z]} castShadow>
+                  <boxGeometry args={[0.07, 1.32, 0.07]} />
+                  <meshStandardMaterial color="#1f2937" metalness={0.7} roughness={0.35} />
+                </mesh>
+              ))}
+              <mesh position={[-0.1, 2.22, 0]} castShadow>
+                <boxGeometry args={[1.45, 0.08, 1.04]} />
+                <meshStandardMaterial color="#1f2937" metalness={0.65} roughness={0.35} />
+              </mesh>
+
+              {/* Ruedas giratorias */}
+              <AgvWheel wheelRef={(r) => { wheels.current[0] = r; }} x={-0.84} z={0.5} r={0.17} w={0.12} />
+              <AgvWheel wheelRef={(r) => { wheels.current[1] = r; }} x={-0.84} z={-0.5} r={0.17} w={0.12} />
+              <AgvWheel wheelRef={(r) => { wheels.current[2] = r; }} x={0.95} z={0.46} r={0.09} w={0.1} />
+              <AgvWheel wheelRef={(r) => { wheels.current[3] = r; }} x={0.95} z={-0.46} r={0.09} w={0.1} />
+
+              {/* Carro porta-horquillas y carga */}
+              <group ref={carriage} position={[0.98, 0.12, 0]}>
+                <mesh position={[-0.25, 0.38, 0]} castShadow>
+                  <boxGeometry args={[0.08, 0.78, 0.96]} />
+                  <meshStandardMaterial color="#1f2937" metalness={0.65} roughness={0.35} />
+                </mesh>
+                {[-0.31, 0.31].map((z) => (
+                  <mesh key={z} position={[0.35, 0.025, z]} castShadow>
+                    <boxGeometry args={[1.18, 0.05, 0.13]} />
+                    <meshStandardMaterial color="#374151" metalness={0.75} roughness={0.28} />
+                  </mesh>
+                ))}
                 <group position={[0.35, 0.05, 0]} rotation={[0, Math.PI / 2, 0]}>
                   <PalletBlock pallet={() => { const a = agvNow(index); return a?.load?.kind === 'pallet' ? a.load.pallet : null; }} />
                 </group>
               </group>
-              <group position={[-0.95, 0.85, 0.42]}>
-                <mesh><cylinderGeometry args={[0.07, 0.07, 0.06, 16]} /><meshStandardMaterial color="#111" /></mesh>
-                <mesh ref={lidar} position={[0, 0.05, 0]}><boxGeometry args={[0.1, 0.03, 0.03]} /><meshStandardMaterial color="#ff3030" emissive="#ff3030" emissiveIntensity={1} /></mesh>
+
+              {/* Torreta LiDAR 360° superior + baliza luminosa */}
+              <group position={[-0.55, 2.31, 0]}>
+                <mesh><cylinderGeometry args={[0.11, 0.13, 0.1, 18]} /><meshStandardMaterial color="#111827" metalness={0.6} roughness={0.3} /></mesh>
+                <mesh ref={lidar} position={[0, 0.075, 0]}>
+                  <boxGeometry args={[0.15, 0.04, 0.04]} />
+                  <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.6} toneMapped={false} />
+                </mesh>
               </group>
-              <mesh ref={beacon} position={[-0.95, 1.05, -0.42]}><cylinderGeometry args={[0.06, 0.06, 0.16, 14]} /><meshStandardMaterial color="#39d353" emissive="#39d353" /></mesh>
-              <mesh ref={batt} position={[-1.01, 0.6, 0]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[0.6, 0.08]} /><meshBasicMaterial color="#3ddc84" /></mesh>
+              <mesh ref={beacon} position={[-0.78, 2.38, -0.44]}>
+                <cylinderGeometry args={[0.065, 0.075, 0.16, 16]} />
+                <meshStandardMaterial color="#22c55e" emissive="#22c55e" emissiveIntensity={1.6} toneMapped={false} />
+              </mesh>
+              {/* Barra de batería trasera */}
+              <mesh position={[-1.225, 0.56, 0]} rotation={[0, -Math.PI / 2, 0]}>
+                <planeGeometry args={[0.68, 0.1]} />
+                <meshBasicMaterial color="#0f172a" />
+              </mesh>
+              <mesh ref={batt} position={[-1.23, 0.56, 0]} rotation={[0, -Math.PI / 2, 0]}>
+                <planeGeometry args={[0.64, 0.065]} />
+                <meshBasicMaterial color="#22c55e" toneMapped={false} />
+              </mesh>
             </group>
           ) : (
+            /* ── AMR INDUSTRIAL DE PLATAFORMA ELEVADORA (AGV-A / AGV-B) ── */
             <group>
-              <mesh position={[0, 0.16, 0]} castShadow><boxGeometry args={[2.2, 0.3, 1.25]} /><meshStandardMaterial color="#f4f4f1" metalness={0.2} roughness={0.5} /></mesh>
-              <mesh position={[0, 0.06, 0]}><boxGeometry args={[2.24, 0.08, 1.29]} /><meshStandardMaterial color={color} /></mesh>
-              {[-1.1, 1.1].map((x) => <mesh key={x} position={[x, 0.16, 0]}><boxGeometry args={[0.04, 0.22, 1.2]} /><meshStandardMaterial color="#222" /></mesh>)}
-              <mesh ref={plate} position={[0, 0.32, 0]} castShadow><cylinderGeometry args={[0.5, 0.5, 0.06, 32]} /><meshStandardMaterial color="#3b3f45" metalness={0.7} /></mesh>
-              <group position={[1.02, 0.34, 0.5]}>
-                <mesh><cylinderGeometry args={[0.07, 0.07, 0.06, 16]} /><meshStandardMaterial color="#111" /></mesh>
-                <mesh ref={lidar} position={[0, 0.04, 0]}><boxGeometry args={[0.1, 0.03, 0.03]} /><meshStandardMaterial color="#ff3030" emissive="#ff3030" emissiveIntensity={1} /></mesh>
+              {/* Falda inferior grafito con pasos de rueda */}
+              <mesh position={[0, 0.15, 0]} castShadow receiveShadow>
+                <boxGeometry args={[2.16, 0.18, 1.24]} />
+                <meshStandardMaterial color="#1a222d" metalness={0.6} roughness={0.38} />
+              </mesh>
+              {/* Carrocería principal esculpida en blanco técnico / aluminio */}
+              <mesh position={[0, 0.30, 0]} castShadow receiveShadow>
+                <boxGeometry args={[2.06, 0.17, 1.18]} />
+                <meshStandardMaterial color="#edf1f5" metalness={0.3} roughness={0.32} />
+              </mesh>
+              {/* Carena lateral de color de flota */}
+              {[-0.605, 0.605].map((sz) => (
+                <mesh key={`side-${sz}`} position={[0, 0.25, sz]} castShadow>
+                  <boxGeometry args={[1.66, 0.12, 0.035]} />
+                  <meshStandardMaterial color={color} metalness={0.35} roughness={0.34} />
+                </mesh>
+              ))}
+              {/* Paragolpes delantero y trasero con franjas de seguridad amarillo/negro */}
+              {[-1.11, 1.11].map((sx) => (
+                <group key={`bump-${sx}`} position={[sx, 0.14, 0]}>
+                  <mesh castShadow>
+                    <boxGeometry args={[0.08, 0.14, 1.26]} />
+                    <meshStandardMaterial map={hazardTex} roughness={0.5} />
+                  </mesh>
+                </group>
+              ))}
+              {/* Bandas LED perimetrales de estado (frente, trasera y laterales) */}
+              {[
+                { pos: [1.06, 0.30, 0], args: [0.03, 0.045, 0.96] },
+                { pos: [-1.06, 0.30, 0], args: [0.03, 0.045, 0.96] },
+                { pos: [0, 0.34, 0.605], args: [1.74, 0.036, 0.025] },
+                { pos: [0, 0.34, -0.605], args: [1.74, 0.036, 0.025] },
+              ].map((cfg, i) => (
+                <mesh key={`aled-${i}`} position={cfg.pos}>
+                  <boxGeometry args={cfg.args} />
+                  <meshStandardMaterial
+                    ref={(r) => { ledMats.current[i] = r; }}
+                    color="#22c55e" emissive="#22c55e" emissiveIntensity={1.5} toneMapped={false}
+                  />
+                </mesh>
+              ))}
+              {/* Faros LED frontales blancos y pilotos traseros rojos */}
+              {[-0.44, 0.44].map((sz) => (
+                <group key={`al-${sz}`}>
+                  <mesh position={[1.07, 0.24, sz]}>
+                    <boxGeometry args={[0.03, 0.055, 0.16]} />
+                    <meshStandardMaterial color="#ffffff" emissive="#e0f2fe" emissiveIntensity={2.4} toneMapped={false} />
+                  </mesh>
+                  <mesh position={[-1.07, 0.24, sz]}>
+                    <boxGeometry args={[0.03, 0.055, 0.16]} />
+                    <meshStandardMaterial color="#ef4444" emissive="#ef4444" emissiveIntensity={1.9} toneMapped={false} />
+                  </mesh>
+                </group>
+              ))}
+              {/* Placas identificativas laterales */}
+              {[-0.625, 0.625].map((sz) => (
+                <mesh key={`adec-${sz}`} position={[0, 0.25, sz]} rotation={[0, sz > 0 ? 0 : Math.PI, 0]}>
+                  <planeGeometry args={[0.72, 0.16]} />
+                  <meshBasicMaterial map={decalTex} toneMapped={false} />
+                </mesh>
+              ))}
+
+              {/* 4 Ruedas motrices/direccionales visibles que giran al avanzar */}
+              <AgvWheel wheelRef={(r) => { wheels.current[0] = r; }} x={0.68} z={0.60} r={0.14} w={0.1} />
+              <AgvWheel wheelRef={(r) => { wheels.current[1] = r; }} x={0.68} z={-0.60} r={0.14} w={0.1} />
+              <AgvWheel wheelRef={(r) => { wheels.current[2] = r; }} x={-0.68} z={0.60} r={0.14} w={0.1} />
+              <AgvWheel wheelRef={(r) => { wheels.current[3] = r; }} x={-0.68} z={-0.60} r={0.14} w={0.1} />
+
+              {/* Pistones hidráulicos cromados de elevación */}
+              <mesh ref={pistonA} position={[-0.42, 0.36, 0]}>
+                <cylinderGeometry args={[0.055, 0.065, 0.18, 14]} />
+                <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.18} />
+              </mesh>
+              <mesh ref={pistonB} position={[0.42, 0.36, 0]}>
+                <cylinderGeometry args={[0.055, 0.065, 0.18, 14]} />
+                <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.18} />
+              </mesh>
+
+              {/* Mesa elevadora superior antideslizante con topes de centrado */}
+              <group ref={plate} position={[0, 0.42, 0]}>
+                <mesh castShadow receiveShadow>
+                  <boxGeometry args={[1.64, 0.065, 1.02]} />
+                  <meshStandardMaterial color="#2b3544" metalness={0.65} roughness={0.38} />
+                </mesh>
+                <mesh position={[0, 0.036, 0]}>
+                  <boxGeometry args={[1.52, 0.012, 0.90]} />
+                  <meshStandardMaterial color="#111827" roughness={0.92} />
+                </mesh>
+                {[[-0.72, -0.42], [0.72, -0.42], [-0.72, 0.42], [0.72, 0.42]].map(([cx, cz]) => (
+                  <mesh key={`c${cx}${cz}`} position={[cx, 0.055, cz]}>
+                    <boxGeometry args={[0.1, 0.05, 0.1]} />
+                    <meshStandardMaterial color={color} metalness={0.35} roughness={0.4} />
+                  </mesh>
+                ))}
               </group>
-              <mesh ref={beacon} position={[-1.0, 0.38, -0.5]}><cylinderGeometry args={[0.06, 0.06, 0.14, 14]} /><meshStandardMaterial color="#39d353" emissive="#39d353" /></mesh>
-              <mesh ref={batt} position={[-1.105, 0.2, 0]} rotation={[0, -Math.PI / 2, 0]}><planeGeometry args={[0.8, 0.07]} /><meshBasicMaterial color="#3ddc84" /></mesh>
+
+              {/* Doble escáner LiDAR de seguridad 360° en esquinas opuestas */}
+              <group position={[0.98, 0.41, 0.48]}>
+                <mesh><cylinderGeometry args={[0.08, 0.095, 0.08, 16]} /><meshStandardMaterial color="#111827" metalness={0.5} /></mesh>
+                <mesh ref={lidar} position={[0, 0.055, 0]}>
+                  <boxGeometry args={[0.12, 0.032, 0.032]} />
+                  <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.6} toneMapped={false} />
+                </mesh>
+              </group>
+              <group position={[-0.98, 0.41, -0.48]}>
+                <mesh><cylinderGeometry args={[0.08, 0.095, 0.08, 16]} /><meshStandardMaterial color="#111827" metalness={0.5} /></mesh>
+                <mesh ref={lidar2} position={[0, 0.055, 0]}>
+                  <boxGeometry args={[0.12, 0.032, 0.032]} />
+                  <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.6} toneMapped={false} />
+                </mesh>
+              </group>
+
+              {/* Baliza principal + indicador de batería */}
+              <mesh ref={beacon} position={[-0.98, 0.46, 0.48]}>
+                <cylinderGeometry args={[0.055, 0.065, 0.15, 14]} />
+                <meshStandardMaterial color="#22c55e" emissive="#22c55e" emissiveIntensity={1.5} toneMapped={false} />
+              </mesh>
+              <mesh position={[-1.08, 0.35, 0]} rotation={[0, -Math.PI / 2, 0]}>
+                <planeGeometry args={[0.72, 0.075]} />
+                <meshBasicMaterial color="#0f172a" />
+              </mesh>
+              <mesh ref={batt} position={[-1.085, 0.35, 0]} rotation={[0, -Math.PI / 2, 0]}>
+                <planeGeometry args={[0.68, 0.05]} />
+                <meshBasicMaterial color="#22c55e" toneMapped={false} />
+              </mesh>
             </group>
           )}
-          <mesh ref={field} position={[isFork ? 1.6 : 1.9, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[1.6, isFork ? 1.4 : 1.6]} /><meshBasicMaterial color="#39d353" transparent opacity={0.22} depthWrite={false} />
+
+          {/* Campo de seguridad láser proyectado en el suelo */}
+          <mesh ref={field} position={[isFork ? 1.7 : 2.0, 0.014, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[1.8, isFork ? 1.45 : 1.65]} />
+            <meshBasicMaterial color="#22c55e" transparent opacity={0.2} depthWrite={false} />
           </mesh>
+          {/* Proyector de suelo Blue-Spot (flecha luminosa delante del AGV al moverse) */}
+          <mesh ref={blueSpot} visible={false} position={[isFork ? 2.85 : 3.1, 0.018, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[1.35, 1.35]} />
+            <meshBasicMaterial map={spotTex} transparent opacity={0.9} depthWrite={false} toneMapped={false} />
+          </mesh>
+
           {!isFork && <group ref={stackG}><primitive object={stack.group} /></group>}
-          {selected && <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}><ringGeometry args={[1.5, 1.65, 48]} /><meshBasicMaterial color="#2f8cff" /></mesh>}
+          {selected && (
+            <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.024, 0]}>
+              <ringGeometry args={[1.55, 1.72, 48]} />
+              <meshBasicMaterial color="#38bdf8" toneMapped={false} />
+            </mesh>
+          )}
         </group>
+
         {showLabels && (
-          <Html position={[0, isFork ? 3.2 : 1.9, 0]} center distanceFactor={10} zIndexRange={[5, 0]}>
+          <Html position={[0, isFork ? 3.25 : 1.95, 0]} center distanceFactor={10} zIndexRange={[5, 0]}>
             <div ref={tag} className="agv-tag" onClick={() => select(id)}><b>{id}</b><span /></div>
           </Html>
         )}
+        <VRAgvBadge agvIndex={index} id={id} position={[0, isFork ? 3.25 : 1.95, 0]} />
       </group>
     </>
   );
@@ -144,7 +588,7 @@ const HELMET_MAT = new THREE.MeshStandardMaterial({ color: '#f5f5f5', roughness:
 export function Workers() {
   const root = useRef(null);
   const pool = useRef(new Map());
-  const showLabels = useUI((s) => s.showLabels);
+  const showLabels = useUI((s) => s.showLabels && !s.xrPresenting);
   useFrame(({ clock }) => {
     const tk = live.tick; if (!tk || !root.current) return;
     const prev = new Map((live.prev?.avatars || []).map((a) => [a.id, a]));

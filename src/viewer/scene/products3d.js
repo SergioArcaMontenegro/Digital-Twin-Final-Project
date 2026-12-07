@@ -122,7 +122,8 @@ export function poseFinished(g, species, tone, route = ['CEP', 'CNC', 'LIJ', 'EN
 export function trayState(tray, idx, line, t) {
   const st = LINE_STATIONS[idx];
   const done = new Set(tray.done);
-  const work = line.phase === 'WORK' && tray.station === st ? line.work?.[st] : null;
+  const arrived = !(tray.t1 > tray.t0 && t < tray.t1);
+  const work = arrived && tray.station === st ? line.work?.[st] : null;
   const live = work && work.kind && !work.wait;
   const prog = live ? clamp01((t - work.start) / Math.max(1e-6, work.cycle)) : 0;
   const s = { route: tray.route, cep: done.has('CEP') ? 1 : st === 'CEP' && live ? prog : 0, cut: null, sand: false, asm: null, bar: 0, done: false };

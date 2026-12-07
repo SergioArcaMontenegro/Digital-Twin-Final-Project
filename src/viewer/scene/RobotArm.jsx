@@ -18,6 +18,7 @@ import { live } from '../../net/client.js';
 import { simNow } from '../clock.js';
 import { useRobotModel, applyJoints, STATUS_COLOR } from '../../components/robotCommon';
 import { useUI } from '../ui.js';
+import { VRRobotBadge } from '../xr/VRBadges.jsx';
 
 const PARK = [0, 0.55, 1.15, 0, -1.25, 0];
 const hash = (i, n) => { const x = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453; return x - Math.floor(x); };
@@ -117,7 +118,7 @@ export function robotCycle(def, out) {
   if (r.status === 'MAINT') { out.q = PARK; return r; }
   if (r.status === 'FAULT') { out.q = null; return r; }
   const info = tk.line.work?.[def.cellId];
-  if (!info || info.kind !== 'CELL' || tk.line.phase !== 'WORK') { out.q = 'home'; return r; }
+  if (!info || info.kind !== 'CELL' || info.done) { out.q = 'home'; return r; }
   const tray = tk.line.trays[['CEP', 'CNC', 'LIJ', 'ENS', 'BAR', 'PAL'].indexOf(def.cellId)];
   const product = info.product || tray?.product;
   const act = info.active || [];
@@ -143,7 +144,7 @@ export function RobotArm({ def }) {
   const model = useRobotModel(def.model);
   const fx = useEffects(model, def.cellId, def.model);
   const selected = useUI((s) => s.selected === def.id);
-  const showLabels = useUI((s) => s.showLabels);
+  const showLabels = useUI((s) => s.showLabels && !s.xrPresenting);
   const select = useUI((s) => s.select);
   const [hover, setHover] = useState(false);
   const labelRef = useRef(null);
@@ -211,28 +212,32 @@ export function RobotArm({ def }) {
   });
 
   const labelPos = def.inverted ? [0, -0.9, 0] : [0, 3.0, 0];
+  const vrBadgePos = def.inverted ? [def.local[0], def.local[1] - 1.15, def.local[2]] : [def.local[0], 3.15, def.local[2]];
   return (
-    <group position={def.local} rotation={[def.inverted ? Math.PI : 0, def.yaw, 0]} userData={{ xrSelectId: def.id }}>
-      <primitive
-        object={model.root}
-        onClick={(e) => { e.stopPropagation(); select(def.id); }}
-        onPointerOver={(e) => { e.stopPropagation(); setHover(true); document.body.style.cursor = 'pointer'; }}
-        onPointerOut={() => { setHover(false); document.body.style.cursor = ''; }}
-      />
-      {(selected || hover) && !def.inverted && (
-        <mesh ref={markerRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
-          <ringGeometry args={[0.85, 1.0, 48]} />
-          <meshBasicMaterial color={selected ? '#2f8cff' : '#ffffff'} transparent opacity={0.8} />
-        </mesh>
-      )}
-      {showLabels && (
-        <Html position={labelPos} center distanceFactor={9} zIndexRange={[5, 0]}>
-          <div ref={labelRef} className={`robot-tag ${selected ? 'is-selected' : ''}`} onClick={() => select(def.id)}>
-            <b>{def.id}</b><span data-t />
-          </div>
-        </Html>
-      )}
-    </group>
+    <>
+      <group position={def.local} rotation={[def.inverted ? Math.PI : 0, def.yaw, 0]} userData={{ xrSelectId: def.id }}>
+        <primitive
+          object={model.root}
+          onClick={(e) => { e.stopPropagation(); select(def.id); }}
+          onPointerOver={(e) => { e.stopPropagation(); setHover(true); document.body.style.cursor = 'pointer'; }}
+          onPointerOut={() => { setHover(false); document.body.style.cursor = ''; }}
+        />
+        {(selected || hover) && !def.inverted && (
+          <mesh ref={markerRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+            <ringGeometry args={[0.85, 1.0, 48]} />
+            <meshBasicMaterial color={selected ? '#2f8cff' : '#ffffff'} transparent opacity={0.8} />
+          </mesh>
+        )}
+        {showLabels && (
+          <Html position={labelPos} center distanceFactor={9} zIndexRange={[5, 0]}>
+            <div ref={labelRef} className={`robot-tag ${selected ? 'is-selected' : ''}`} onClick={() => select(def.id)}>
+              <b>{def.id}</b><span data-t />
+            </div>
+          </Html>
+        )}
+      </group>
+      <VRRobotBadge robotId={def.id} position={vrBadgePos} />
+    </>
   );
 }
 
@@ -254,21 +259,40 @@ export function RobotCabinet({ def, at }) {
   return (
     <group>
       <group position={[x, 0, z]} rotation={[0, ang + Math.PI / 2, 0]}>
-        <mesh position={[0, 0.9, 0]} castShadow receiveShadow><boxGeometry args={[0.75, 1.8, 0.55]} /><meshStandardMaterial color="#d7d9db" metalness={0.3} roughness={0.55} /></mesh>
-        <mesh position={[0, 0.9, 0.28]}><boxGeometry args={[0.7, 1.7, 0.01]} /><meshStandardMaterial color="#c9ccd0" metalness={0.3} roughness={0.5} /></mesh>
-        <mesh position={[0.22, 1.45, 0.29]}><boxGeometry args={[0.1, 0.1, 0.02]} /><meshStandardMaterial ref={led} color="#29d36a" emissive="#29d36a" emissiveIntensity={1.4} /></mesh>
-        <mesh position={[-0.2, 1.45, 0.29]}><cylinderGeometry args={[0.04, 0.04, 0.03, 16]} /><meshStandardMaterial color="#e02020" /></mesh>
-        <mesh position={[0, 1.6, 0.3]}><boxGeometry args={[0.42, 0.12, 0.02]} /><meshStandardMaterial color="#202326" /></mesh>
-        {/* colgante de programación */}
-        <group position={[0.42, 1.15, 0.1]} rotation={[0, 0, 0.12]}>
-          <mesh castShadow><boxGeometry args={[0.06, 0.28, 0.2]} /><meshStandardMaterial color="#e6e4dc" /></mesh>
-          <mesh position={[0.031, 0.03, 0]}><boxGeometry args={[0.002, 0.14, 0.15]} /><meshStandardMaterial color="#0a1520" emissive="#0b3550" emissiveIntensity={0.9} /></mesh>
+        {/* Zócalo anclado al suelo */}
+        <mesh position={[0, 0.06, 0]} castShadow receiveShadow><boxGeometry args={[0.8, 0.12, 0.6]} /><meshStandardMaterial color="#1f252d" metalness={0.65} roughness={0.4} /></mesh>
+        {/* Cuerpo del armario industrial */}
+        <mesh position={[0, 0.96, 0]} castShadow receiveShadow><boxGeometry args={[0.78, 1.72, 0.56]} /><meshStandardMaterial color="#cfd5dc" metalness={0.42} roughness={0.38} /></mesh>
+        {/* Puerta frontal biselada */}
+        <mesh position={[0, 0.96, 0.285]}><boxGeometry args={[0.71, 1.62, 0.018]} /><meshStandardMaterial color="#dde2e7" metalness={0.38} roughness={0.36} /></mesh>
+        {/* Marco de pantalla HMI empotrada */}
+        <mesh position={[0, 1.48, 0.298]}><boxGeometry args={[0.46, 0.28, 0.016]} /><meshStandardMaterial color="#18202a" metalness={0.5} roughness={0.35} /></mesh>
+        <mesh position={[0, 1.48, 0.308]}><boxGeometry args={[0.4, 0.22, 0.004]} /><meshStandardMaterial color="#0b1522" emissive="#0ea5e9" emissiveIntensity={0.65} roughness={0.2} /></mesh>
+        {/* Seta de emergencia con collar amarillo */}
+        <mesh position={[-0.22, 1.18, 0.298]}><boxGeometry args={[0.1, 0.1, 0.016]} /><meshStandardMaterial color="#eab308" roughness={0.4} /></mesh>
+        <mesh position={[-0.22, 1.18, 0.315]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.032, 0.026, 0.028, 16]} /><meshStandardMaterial color="#dc2626" roughness={0.3} /></mesh>
+        {/* Seccionador general rotativo */}
+        <mesh position={[0.22, 1.18, 0.302]}><boxGeometry args={[0.09, 0.09, 0.022]} /><meshStandardMaterial color="#eab308" roughness={0.4} /></mesh>
+        <mesh position={[0.22, 1.18, 0.32]}><boxGeometry args={[0.024, 0.075, 0.02]} /><meshStandardMaterial color="#dc2626" roughness={0.35} /></mesh>
+        {/* Rejilla de ventilación inferior */}
+        {[0.32, 0.40, 0.48, 0.56].map((vy) => (
+          <mesh key={vy} position={[0, vy, 0.298]}><boxGeometry args={[0.52, 0.028, 0.01]} /><meshStandardMaterial color="#374151" metalness={0.6} roughness={0.45} /></mesh>
+        ))}
+        {/* Baliza de estado superior */}
+        <mesh position={[0.28, 1.88, 0]}><cylinderGeometry args={[0.045, 0.05, 0.12, 16]} /><meshStandardMaterial ref={led} color="#29d36a" emissive="#29d36a" emissiveIntensity={1.5} toneMapped={false} /></mesh>
+        {/* Colgante de programación (teach pendant) */}
+        <group position={[0.44, 1.18, 0.1]} rotation={[0, 0, 0.12]}>
+          <mesh castShadow><boxGeometry args={[0.055, 0.30, 0.22]} /><meshStandardMaterial color="#e6e4dc" metalness={0.2} roughness={0.45} /></mesh>
+          <mesh position={[0.03, 0.03, 0]}><boxGeometry args={[0.004, 0.16, 0.17]} /><meshStandardMaterial color="#0a1520" emissive="#0284c7" emissiveIntensity={0.85} /></mesh>
         </group>
-        <mesh position={[0, 0.06, -0.36]}><boxGeometry args={[0.8, 0.12, 0.2]} /><meshStandardMaterial color="#3a3d42" /></mesh>
+        <mesh position={[0, 0.06, -0.36]}><boxGeometry args={[0.8, 0.12, 0.2]} /><meshStandardMaterial color="#374151" metalness={0.6} roughness={0.4} /></mesh>
       </group>
-      {/* canaleta por el suelo */}
-      <mesh position={[(x + rx) / 2, 0.035, (z + rz) / 2]} rotation={[0, ang, 0]} receiveShadow>
-        <boxGeometry args={[Math.max(0.1, len - 0.9), 0.07, 0.22]} /><meshStandardMaterial color="#f2c230" roughness={0.6} />
+      {/* Canaleta blindada de cables por el suelo */}
+      <mesh position={[(x + rx) / 2, 0.032, (z + rz) / 2]} rotation={[0, ang, 0]} receiveShadow>
+        <boxGeometry args={[Math.max(0.1, len - 0.9), 0.064, 0.24]} /><meshStandardMaterial color="#1f252d" roughness={0.7} metalness={0.25} />
+      </mesh>
+      <mesh position={[(x + rx) / 2, 0.066, (z + rz) / 2]} rotation={[0, ang, 0]} receiveShadow>
+        <boxGeometry args={[Math.max(0.1, len - 0.94), 0.012, 0.16]} /><meshStandardMaterial color="#eab308" roughness={0.5} metalness={0.2} />
       </mesh>
     </group>
   );

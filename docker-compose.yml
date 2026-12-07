@@ -23,15 +23,6 @@ services:
     depends_on:
       - gemelo-digital
 
-  tunnel:
-    image: cloudflare/cloudflared:latest
-    restart: unless-stopped
-    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
-    volumes:
-      - ./cloudflared:/etc/cloudflared:ro
-    depends_on:
-      - gemelo-digital
-
   # Perfil opcional «mqtt»: MQTT_URL=mqtt://mosquitto:1883 docker compose --profile mqtt up --build
   mosquitto:
     image: eclipse-mosquitto:2

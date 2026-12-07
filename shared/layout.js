@@ -213,6 +213,24 @@ export function buildPlant(placementsIn) {
   for (let i = 1; i < conveyor.pts.length; i++) obstacles.push({ zone: 'CINTA', rect: segRect(conveyor.pts[i - 1], conveyor.pts[i]) });
   for (const o of obstacles) nav.markRect(...o.rect, AGV_R);
 
+  // Carriles AGV preferentes (coinciden con la señalización pintada en el suelo)
+  const agvLanes = [
+    [-50, -2.3, 58, 5.3],       // Bulevar central AGV (doble sentido)
+    [-47.1, -11.5, -42.9, -2.0], // Ramal oeste hacia Secadero / Cepilladora
+    [-63, -15.5, -42.9, -9.0],   // Acceso frontal Secadero / Cepilladora
+    [-60, 0.0, -47.0, 8.0],      // Acceso almacén de secos
+    [-23.0, 5.0, -19.0, 14.5],   // Ramal hacia pila verde del Aserradero
+    [-29.0, 11.8, -19.0, 15.2],  // Entrada pila verde Aserradero
+    [14.3, 5.0, 19.7, 21.5],     // Ramal hacia Base AGV
+    [10.5, 19.5, 23.5, 25.0],    // Playa de maniobra Base AGV
+    [39.9, -9.5, 44.1, -2.0],    // Ramal Paletizado puesto A
+    [52.0, -15.0, 56.0, -2.0],   // Ramal Paletizado puesto B
+    [28.5, 5.0, 32.5, 17.5],     // Ramal oeste Almacén
+    [57.5, 5.0, 61.5, 17.5],     // Ramal este Almacén / Muelle
+    [30.0, 13.9, 65.0, 18.1],    // Pasillo interior Almacén → Muelle
+  ];
+  for (const lane of agvLanes) nav.markLane(...lane);
+
   // 5 · alcanzabilidad de los puntos de carga
   if (!errors.length) {
     const base = ports['AGVB.chg_0'];

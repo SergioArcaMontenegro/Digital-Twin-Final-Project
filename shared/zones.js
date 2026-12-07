@@ -153,20 +153,20 @@ export const ZONE_IDS = Object.keys(ZONES);
 
 /** Colocación por defecto (centro de la zona en el mundo y giro en cuartos de vuelta). */
 export const DEFAULT_PLACEMENTS = {
-  ASE: { x: -46, z: 19.5, rot: 0 },
-  KILN: { x: -58, z: -19, rot: 0 },
-  CEP: { x: -40, z: -17, rot: 0 },
-  CNC: { x: -26, z: -17, rot: 0 },
-  LIJ: { x: -10, z: -17, rot: 0 },
-  ENS: { x: 6, z: -17, rot: 0 },
-  BAR: { x: 22, z: -17, rot: 0 },
-  PAL: { x: 36, z: -17, rot: 0 },
-  ALM: { x: 36, z: 16, rot: 0 },
+  ASE: { x: -45, z: 19, rot: 0 },
+  KILN: { x: -57, z: -18, rot: 0 },
+  CEP: { x: -34, z: -14.5, rot: 0 },
+  CNC: { x: -20, z: -14.5, rot: 0 },
+  LIJ: { x: -4, z: -14.5, rot: 0 },
+  ENS: { x: 12, z: -14.5, rot: 0 },
+  BAR: { x: 28, z: -14.5, rot: 0 },
+  PAL: { x: 42, z: -14.5, rot: 0 },
+  ALM: { x: 44, z: 16, rot: 0 },
   DOCK: { x: 65, z: 16, rot: 0 },
-  AGVB: { x: -4, z: 7.5, rot: 0 },
-  SEC: { x: -58, z: 2, rot: 0 },
-  CTRL: { x: 8, z: 22, rot: 0 },
-  MANT: { x: -14, z: 24, rot: 0 },
+  AGVB: { x: 17, z: 23.5, rot: 2 },
+  SEC: { x: -57, z: 1, rot: 0 },
+  CTRL: { x: 0, z: 22, rot: 0 },
+  MANT: { x: -16, z: 23, rot: 0 },
 };
 
 // ── Robots de las celdas (definidos en coordenadas locales de su zona) ────────

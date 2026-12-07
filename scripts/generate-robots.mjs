@@ -94,18 +94,19 @@ function makeMaterials(colors) {
   const std = (name, color, metalness, roughness, extra = {}) =>
     new THREE.MeshStandardMaterial({ name, color, metalness, roughness, ...extra });
   return {
-    body:   std('Body',   colors.body,   0.25, 0.42),
-    joint:  std('Joint',  colors.joint,  0.7,  0.35),
-    accent: std('Accent', colors.accent, 0.3,  0.45),
-    base:   std('Base',   colors.base,   0.6,  0.5),
-    steel:  std('Steel',  '#a6acb3',     1.0,  0.3),
-    dark:   std('Dark',   '#3b3f45',     0.6,  0.45),
-    rubber: std('Rubber', '#141414',     0.0,  0.9),
-    brass:  std('Brass',  '#c9a245',     1.0,  0.35),
-    tool:   std('Tool',   '#4a4f57',     0.65, 0.4),
-    hose:   std('Hose',   '#25282d',     0.1,  0.7),
-    blue:   std('Blue',   '#2f6db0',     0.4,  0.45),
-    grit:   std('Grit',   '#8a5a32',     0.0,  1.0),
+    body:   std('Body',   colors.body,   0.36, 0.26),
+    joint:  std('Joint',  colors.joint,  0.78, 0.28),
+    accent: std('Accent', colors.accent, 0.42, 0.30),
+    base:   std('Base',   colors.base,   0.68, 0.38),
+    steel:  std('Steel',  '#c4cbd4',     0.96, 0.18),
+    dark:   std('Dark',   '#262b33',     0.64, 0.36),
+    rubber: std('Rubber', '#14161a',     0.04, 0.88),
+    brass:  std('Brass',  '#d4ab48',     0.95, 0.24),
+    tool:   std('Tool',   '#434b56',     0.72, 0.32),
+    hose:   std('Hose',   '#1c2026',     0.12, 0.68),
+    blue:   std('Blue',   '#2563eb',     0.48, 0.34),
+    safety: std('Safety', '#eab308',     0.30, 0.38),
+    grit:   std('Grit',   '#8a5a32',     0.0,  0.96),
   };
 }
 
@@ -223,22 +224,37 @@ function buildTool(kind, M) {
 // ═════════════════════════════════════════════════════════════════════════════
 function pedestal(S, M, square = false) {
   const R = S.radius, { baseH } = S;
+  const gussets = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2].map((a) =>
+    rbox(R.base * 0.42, baseH * 0.48, 0.055, 0.012, R.base * 0.96, baseH * 0.28, 0).rotateY(a),
+  );
   return link('Pedestal', M, {
     base: [
-      rbox(R.base * 2.5, 0.05, R.base * 2.5, 0.02, 0, 0.025, 0),             // placa de anclaje
-      lathe([[0, 0.05], [R.base * 1.04, 0.05], [R.base * 1.0, 0.11], [R.base * 0.84, 0.3],
-        [R.base * 0.82, baseH - 0.06], [0, baseH - 0.06]]),
-      rbox(0.13, 0.22, 0.28, 0.02, -R.base * 0.92, 0.22, 0),                  // caja de conectores
-      ...(square ? [rbox(R.base * 1.9, baseH * 0.5, R.base * 1.9, 0.04, 0, baseH * 0.3, 0)] : []),
+      rbox(R.base * 2.55, 0.055, R.base * 2.55, 0.022, 0, 0.0275, 0),          // placa de anclaje robusta
+      lathe([
+        [0, 0.055], [R.base * 1.08, 0.055], [R.base * 1.04, 0.12],
+        [R.base * 0.88, 0.28], [R.base * 0.84, baseH - 0.08],
+        [R.base * 0.90, baseH - 0.06], [0, baseH - 0.06],
+      ]),
+      ...gussets,                                                              // cartelas estructurales de refuerzo
+      rbox(0.15, 0.24, 0.30, 0.02, -R.base * 0.94, 0.23, 0),                   // caja de conectores industriales
+      ...(square ? [rbox(R.base * 1.92, baseH * 0.52, R.base * 1.92, 0.04, 0, baseH * 0.3, 0)] : []),
     ],
     steel: [
       ...[[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]].map(([a, b]) =>
-        cylY(0.024, 0.024, 0.05, 0.08, a * R.base * 1.08, b * R.base * 1.08, 6)),
-      cylX(0.032, 0.032, -R.base * 1.08, -R.base * 0.98, 0.25, 0.07, 12),
-      cylX(0.032, 0.032, -R.base * 1.08, -R.base * 0.98, 0.25, -0.07, 12),
+        cylY(0.028, 0.024, 0.055, 0.095, a * R.base * 1.09, b * R.base * 1.09, 6)),
+      ...boltsY(16, R.base * 0.88, baseH - 0.06, 0.011, 0.014),                // corona de pernos del rodamiento
+      cylX(0.032, 0.032, -R.base * 1.1, -R.base * 0.98, 0.25, 0.08, 12),
+      cylX(0.032, 0.032, -R.base * 1.1, -R.base * 0.98, 0.25, -0.08, 12),
     ],
-    hose: [cylX(0.03, 0.03, -R.base * 1.6, -R.base * 1.08, 0.25, 0.07, 10).translate(0, -0.12, 0)],
-    joint: [cylY(R.base * 0.87, R.base * 0.87, baseH - 0.06, baseH)],
+    brass: [
+      cylX(0.022, 0.022, -R.base * 1.14, -R.base * 1.06, 0.25, 0.08, 10),      // prensaestopas de latón
+      cylX(0.022, 0.022, -R.base * 1.14, -R.base * 1.06, 0.25, -0.08, 10),
+    ],
+    safety: [
+      rbox(0.012, 0.04, 0.26, 0.003, -R.base * 1.02, 0.32, 0),                 // franja de seguridad en caja
+    ],
+    hose: [cylX(0.032, 0.032, -R.base * 1.6, -R.base * 1.1, 0.25, 0.08, 10).translate(0, -0.12, 0)],
+    joint: [cylY(R.base * 0.89, R.base * 0.89, baseH - 0.065, baseH)],
   });
 }
 
@@ -282,17 +298,23 @@ function buildArm6(modelKey) {
       ...(S.counterbalance ? [rbox(0.16, 0.14, cbZ - shW / 2 + 0.05, 0.02, a1 - 0.42, shoulderH * 0.62, (cbZ + shW / 2) / 2)] : []),
     ],
     joint: [
-      cylZ(R.upper * 0.82, R.upper * 1.3, a1, shoulderH, -shW / 2 - R.upper * 0.65),   // motor J2
-      cylY(R.turret * 0.42, R.turret * 0.42, 0.17, 0.17 + R.turret * 0.95, -R.turret * 0.62, 0), // motor J1
-      cylZ(R.upper * 0.5, 0.05, a1, shoulderH, shW / 2 + 0.02),
+      cylZ(R.upper * 0.84, R.upper * 1.32, a1, shoulderH, -shW / 2 - R.upper * 0.66), // motor J2
+      cylY(R.turret * 0.44, R.turret * 0.44, 0.17, 0.17 + R.turret * 0.98, -R.turret * 0.62, 0), // motor J1
+      cylZ(R.upper * 0.54, 0.06, a1, shoulderH, shW / 2 + 0.025),
+      // Aletas de refrigeración en motor J2
+      ...Array.from({ length: 5 }, (_, i) =>
+        cylZ(R.upper * 0.90, 0.016, a1, shoulderH, -shW / 2 - R.upper * (0.25 + i * 0.2), 28)),
     ],
     steel: [
-      cylZ(R.upper * 0.72, 0.022, a1, shoulderH, -shW / 2 - R.upper * 1.31),
-      ...boltsZ(6, R.upper * 0.56, a1, shoulderH, -shW / 2 - R.upper * 1.33, 0.012, 0.02),
-      cylY(R.turret * 0.3, R.turret * 0.3, 0.17 + R.turret * 0.95, 0.19 + R.turret * 0.95, -R.turret * 0.62, 0),
-      ...boltsY(12, R.turret * 0.93, 0.06, 0.012, 0.012),
+      cylZ(R.upper * 0.74, 0.024, a1, shoulderH, -shW / 2 - R.upper * 1.33),
+      ...boltsZ(8, R.upper * 0.58, a1, shoulderH, -shW / 2 - R.upper * 1.35, 0.012, 0.02),
+      cylY(R.turret * 0.32, R.turret * 0.32, 0.17 + R.turret * 0.98, 0.20 + R.turret * 0.98, -R.turret * 0.62, 0),
+      ...boltsY(14, R.turret * 0.93, 0.06, 0.012, 0.014),
     ],
-    accent: [rbox(0.02, shoulderH * 0.35, shW * 0.6, 0.006, a1 * 0.42 + (a1 + R.upper * 2.5) / 2, shoulderH * 0.47, 0)],
+    accent: [
+      rbox(0.024, shoulderH * 0.38, shW * 0.66, 0.008, a1 * 0.42 + (a1 + R.upper * 2.5) / 2, shoulderH * 0.47, 0),
+      rbox(R.turret * 0.55, 0.05, shW * 0.94, 0.01, -R.turret * 0.32, shoulderH * 0.52, 0),
+    ],
     hose: [
       cylY(0.032, 0.032, 0.0, shoulderH * 0.9, -R.turret * 0.95, 0.12, 12),   // paquete de cables hacia el brazo
     ],
@@ -315,10 +337,18 @@ function buildArm6(modelKey) {
     accent: [pocket(1), pocket(-1)],
     steel: [
       ...boltsZ(8, R.upper * 0.86, 0, 0, face + 0.027, 0.012, 0.016),
-      cylZ(R.upper * 0.3, 0.02, 0, 0, face + 0.032),
-      ...[0.3, 0.55, 0.8].map((t) => rbox(0.05, 0.03, 0.08, 0.008, -R.upper * 1.2, L2 * t, uaZ)),   // abrazaderas
+      ...boltsZ(6, R.upper * 0.64, 0, L2, face + 0.027, 0.010, 0.015),
+      cylZ(R.upper * 0.32, 0.024, 0, 0, face + 0.032),
+      cylZ(R.upper * 0.26, 0.022, 0, L2, face + 0.032),
+      ...[0.24, 0.48, 0.72, 0.88].map((t) => rbox(0.055, 0.032, 0.095, 0.008, -R.upper * 1.2, L2 * t, uaZ)), // abrazaderas
     ],
-    hose: [cylY(0.034, 0.034, 0.12, L2 - 0.1, -R.upper * 1.28, uaZ, 12)],
+    brass: [
+      rbox(0.04, 0.09, 0.07, 0.008, -R.upper * 1.24, L2 * 0.14, uaZ),          // bloque neumático
+    ],
+    hose: [
+      cylY(0.034, 0.034, 0.12, L2 - 0.1, -R.upper * 1.28, uaZ + 0.02, 12),
+      cylY(0.020, 0.020, 0.14, L2 - 0.12, -R.upper * 1.28, uaZ - 0.032, 10),
+    ],
   }));
   if (S.counterbalance) {
     j2.add(node('CB_B', -0.02, L2 * 0.42, cbZ));
@@ -336,12 +366,16 @@ function buildArm6(modelKey) {
       rbox(back + j4x, a3 + R.fore * 2.3, foreW * 0.92, 0.05, (j4x - back) / 2, a3 * 0.55, 0),
     ],
     joint: [
-      cylZ(R.fore * 1.12, 0.022, 0, 0, -foreW / 2 - 0.011),
-      cylZ(R.fore * 0.75, R.fore * 1.0, 0, 0, -foreW / 2 - R.fore * 0.5),           // motor J3
-      // motores J4/J5/J6 en la trasera (contrapeso)
-      cylX(R.fore * 0.44, R.fore * 0.44, -back - R.fore * 1.0, -back + 0.02, a3 * 0.55 + R.fore * 0.45, R.fore * 0.6),
-      cylX(R.fore * 0.44, R.fore * 0.44, -back - R.fore * 1.0, -back + 0.02, a3 * 0.55 + R.fore * 0.45, -R.fore * 0.6),
-      cylX(R.fore * 0.44, R.fore * 0.44, -back - R.fore * 0.85, -back + 0.02, a3 * 0.55 - R.fore * 0.5, 0),
+      cylZ(R.fore * 1.15, 0.026, 0, 0, -foreW / 2 - 0.013),
+      cylZ(R.fore * 0.78, R.fore * 1.04, 0, 0, -foreW / 2 - R.fore * 0.52),           // motor J3
+      // motores J4/J5/J6 en la trasera (contrapeso) con anillos de refrigeración
+      cylX(R.fore * 0.45, R.fore * 0.45, -back - R.fore * 1.02, -back + 0.02, a3 * 0.55 + R.fore * 0.45, R.fore * 0.6),
+      cylX(R.fore * 0.45, R.fore * 0.45, -back - R.fore * 1.02, -back + 0.02, a3 * 0.55 + R.fore * 0.45, -R.fore * 0.6),
+      cylX(R.fore * 0.45, R.fore * 0.45, -back - R.fore * 0.88, -back + 0.02, a3 * 0.55 - R.fore * 0.5, 0),
+      ...Array.from({ length: 4 }, (_, i) =>
+        cylX(R.fore * 0.49, R.fore * 0.49, -back - R.fore * (0.25 + i * 0.2), -back - R.fore * (0.25 + i * 0.2) + 0.012, a3 * 0.55 + R.fore * 0.45, R.fore * 0.6, 20)),
+      ...Array.from({ length: 4 }, (_, i) =>
+        cylX(R.fore * 0.49, R.fore * 0.49, -back - R.fore * (0.25 + i * 0.2), -back - R.fore * (0.25 + i * 0.2) + 0.012, a3 * 0.55 + R.fore * 0.45, -R.fore * 0.6, 20)),
     ],
     steel: [
       ...boltsZ(6, R.fore * 0.82, 0, 0, -foreW / 2 - 0.024, 0.01, 0.012),
@@ -418,12 +452,17 @@ function buildPalletizer(modelKey) {
       rbox(0.24, shoulderH, 0.08, 0.02, a1, shoulderH / 2, -w / 2 - 0.06),
       cylZ(R.upper * 1.1, w + 0.28, a1, shoulderH, 0),
     ],
-    dark: [rbox(0.55, 0.45, w + 0.2, 0.04, -R.turret * 0.7, 0.4, 0)],          // contrapeso de fundición
+    dark: [rbox(0.58, 0.48, w + 0.24, 0.04, -R.turret * 0.72, 0.42, 0)],          // contrapeso de fundición
+    safety: [rbox(0.02, 0.12, w + 0.22, 0.006, -R.turret * 0.72 - 0.295, 0.42, 0)], // franja de seguridad trasera
     joint: [
-      cylZ(R.upper * 0.8, 0.3, a1, shoulderH, -w / 2 - 0.25),
-      cylY(R.turret * 0.32, R.turret * 0.32, 0.16, 0.75, -R.turret * 0.15, w / 2 + 0.22),
+      cylZ(R.upper * 0.82, 0.34, a1, shoulderH, -w / 2 - 0.26),
+      cylY(R.turret * 0.34, R.turret * 0.34, 0.16, 0.78, -R.turret * 0.15, w / 2 + 0.22),
     ],
-    steel: [...boltsY(14, R.turret * 0.93, 0.08, 0.012, 0.012)],
+    steel: [
+      ...boltsY(16, R.turret * 0.93, 0.08, 0.013, 0.014),
+      cylY(0.035, 0.035, 0.66, 0.74, -R.turret * 0.72, w / 2 - 0.05, 12),        // cáncamos de izado
+      cylY(0.035, 0.035, 0.66, 0.74, -R.turret * 0.72, -w / 2 + 0.05, 12),
+    ],
     hose: [cylY(0.04, 0.04, 0.1, shoulderH, -0.1, -w / 2 - 0.12, 12)],
   }));
   j1.add(node('PR_A', a1 - 0.42, shoulderH, w / 2 + 0.16));

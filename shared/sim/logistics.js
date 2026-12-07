@@ -48,9 +48,9 @@ const PAL = ZONES.PAL.geo;
 const PAL_DEF = { model: 'palletizer', pos: [0, 0, 0], yaw: 0, inverted: false };
 const DOWN = -Math.PI / 2;
 const AGV_CFG = {
-  lift: { speed: 1.5, loaded: 1.0, len: 2.2 },
-  fork: { speed: 1.35, loaded: 0.95, len: 2.0 },
-  forklift: { speed: 1.7, loaded: 1.1, len: 2.4 },
+  lift: { speed: 2.2, loaded: 1.65, len: 2.2 },
+  fork: { speed: 2.0, loaded: 1.5, len: 2.0 },
+  forklift: { speed: 2.1, loaded: 1.5, len: 2.4 },
 };
 
 let palletSeq = 1;
@@ -67,10 +67,10 @@ export class Logistics {
     this.saw = { state: 'IDLE', t: 0, logX: ASE.saw.deckX, species: null };
     this.outfeed = null;                    // capa de tablas (especie) en la mesa de salida
     this.stacker = { pos: { x: 12, z: -2, y: 3.6, vac: 0 }, queue: [], carrying: null, state: 'Parado' };
-    this.greenPad = s.greenPad || { species: 'pino', layers: 3, closing: false, reserved: false };
+    this.greenPad = s.greenPad || { species: 'pino', layers: LAYERS_PER_STACK, closing: false, reserved: false };
     this.greenPad.reserved = false;
     this.kiln = { stacks: s.kilnStacks || [{ species: 'pino', boards: 36, left: 0 }, { species: 'roble', boards: 36, left: 0 }, { species: 'haya', boards: 36, left: 0 }, { species: 'pino', boards: 36, left: 1500 }, { species: 'nogal', boards: 36, left: 2400 }, { species: 'roble', boards: 36, left: 3600 }], doorIn: 0, doorOut: 0 };
-    this.dryPad = s.dryPad || { species: 'pino', boards: 30 };
+    this.dryPad = s.dryPad || { species: 'pino', boards: 8 };
     if (!this.dryPad.parts) this.dryPad.parts = this.dryPad.boards ? [{ boards: this.dryPad.boards, q: 0.95, mc: MC_TARGET, lots: [], id: null }] : [];
     this.sec = s.sec || Array(6).fill(null);
     for (const x of this.sec) if (x) delete x.reserved;
@@ -669,7 +669,31 @@ export class Logistics {
     }
     if (!a.steps.length) {
       const hp = this.port(a.homePort);
-      if (Math.hypot(a.x - hp.x, a.z - hp.z) > 0.9) { a.mission = "Volviendo a base"; a.steps = this.toPort(a.homePort); }
+      // Si el AGV no tiene misión urgente pero tiene buena batería, realiza rondas logísticas
+      // por el carril central (se interrumpen al instante si aparece una misión real).
+      if (a.battery > 42 && !a.charging) {
+        const patrolRoutes = {
+          'AGV-A': [[-44, -0.4], [-18, -0.4], [-18, 3.4], [-44, 3.4]],
+          'AGV-B': [[-36, 3.4], [-2, 3.4], [-2, -0.4], [-36, -0.4]],
+          'AGV-C': [[6, -0.4], [42, -0.4], [42, 3.4], [6, 3.4]],
+          'AGV-D': [[18, 3.4], [52, 3.4], [52, -0.4], [18, -0.4]],
+        };
+        const pts = patrolRoutes[a.id];
+        if (pts) {
+          a.patrolIdx = ((a.patrolIdx ?? -1) + 1) % pts.length;
+          const [wx, wz] = pts[a.patrolIdx];
+          const nav = w.plant.nav;
+          const cell = nav.isFree(wx, wz) ? null : nav.nearestFree(wx, wz);
+          const [tx, tz] = cell ? nav.center(cell[0], cell[1]) : [wx, wz];
+          if (Math.hypot(a.x - tx, a.z - tz) > 2.0) {
+            a.patrol = true;
+            a.mission = 'Ronda carril logístico';
+            a.steps = [{ kind: 'goto', x: tx, z: tz, patrol: true }];
+            return;
+          }
+        }
+      }
+      if (Math.hypot(a.x - hp.x, a.z - hp.z) > 0.9) { a.patrol = false; a.mission = 'Volviendo a base'; a.steps = this.toPort(a.homePort); }
     }
   }
 
@@ -684,9 +708,29 @@ export class Logistics {
     if (a.charging && a.battery > 90) a.charging = false;
 
     if (!a.steps.length) {
+      a.patrol = false;
       a.state = 'IDLE'; a.wait = null; a.atPort = atHome ? a.homePort : null;
       if (!a.charging) this.dispatch(a);
       if (!a.steps.length) { a.mission = atHome ? (a.battery < 99 ? 'En base · cargando' : 'En base') : a.mission; return; }
+    } else if (a.patrol && !a.load) {
+      // Comprobar periódicamente si ha aparecido una misión real para interrumpir la ronda
+      a.patrolCheck = (a.patrolCheck || 0) + dt;
+      if (a.patrolCheck >= 1.5) {
+        a.patrolCheck = 0;
+        const prevSteps = a.steps;
+        const prevMission = a.mission;
+        const prevPatrolIdx = a.patrolIdx;
+        a.steps = [];
+        a.patrol = false;
+        this.dispatch(a);
+        if (!a.steps.length || a.patrol) {
+          // No había misión urgente: continuar la ronda actual sin perder la ruta
+          a.steps = prevSteps;
+          a.mission = prevMission;
+          a.patrolIdx = prevPatrolIdx;
+          a.patrol = true;
+        }
+      }
     }
     const s = a.steps[0];
     const cfg = AGV_CFG[a.type];

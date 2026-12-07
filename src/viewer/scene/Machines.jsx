@@ -159,9 +159,17 @@ function LogTruck() {
         <mesh key={`${x}${z}`} position={[x, 0.5, z]} rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[0.5, 0.5, 0.3, 20]} /><meshStandardMaterial color="#151515" /></mesh>
       )))}
       <group position={[6.6, 0, 0]}>
-        <mesh position={[0, 1.7, 0]} castShadow><boxGeometry args={[2.4, 2.6, 2.5]} /><meshStandardMaterial color="#2f6b4f" metalness={0.3} roughness={0.4} /></mesh>
-        <mesh position={[1.21, 2.3, 0]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[2.1, 0.9]} /><meshStandardMaterial color="#9cc7e0" /></mesh>
-        {[-1.05, 1.05].map((z) => <mesh key={z} position={[0.3, 0.5, z]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.5, 0.5, 0.3, 20]} /><meshStandardMaterial color="#151515" /></mesh>)}
+        <mesh position={[0, 1.7, 0]} castShadow><boxGeometry args={[2.4, 2.6, 2.5]} /><meshStandardMaterial color="#2f6b4f" metalness={0.38} roughness={0.32} /></mesh>
+        <mesh position={[1.22, 2.3, 0]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[2.15, 0.92]} /><meshStandardMaterial color="#9cc7e0" metalness={0.35} roughness={0.12} /></mesh>
+        <mesh position={[1.22, 1.25, 0]}><boxGeometry args={[0.06, 0.65, 1.75]} /><meshStandardMaterial color="#1f2937" metalness={0.7} roughness={0.35} /></mesh>
+        <mesh position={[1.26, 0.72, 0]}><boxGeometry args={[0.14, 0.28, 2.52]} /><meshStandardMaterial color="#374151" metalness={0.65} roughness={0.4} /></mesh>
+        {[-0.9, 0.9].map((z) => <mesh key={`hl-${z}`} position={[1.24, 0.92, z]}><boxGeometry args={[0.06, 0.18, 0.34]} /><meshStandardMaterial color="#fffbeb" emissive="#fde68a" emissiveIntensity={1.2} /></mesh>)}
+        {[-1.05, 1.05].map((z) => (
+          <group key={z} position={[0.3, 0.5, z]}>
+            <mesh rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.5, 0.5, 0.3, 20]} /><meshStandardMaterial color="#151515" roughness={0.9} /></mesh>
+            <mesh rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.28, 0.28, 0.32, 16]} /><meshStandardMaterial color="#cbd5e1" metalness={0.88} roughness={0.22} /></mesh>
+          </group>
+        ))}
       </group>
     </group>
   );
@@ -614,7 +622,10 @@ export function WarehouseZone() {
       {G.rowZ.map((z, row) => (
         <group key={z}>
           {[...G.bays.map((x) => x - 1.5), G.bays[G.bays.length - 1] + 1.5].map((x) => [-0.6, 0.6].map((dz) => (
-            <mesh key={`${x}${dz}`} position={[x, 2.4, z + dz]} castShadow><boxGeometry args={[0.1, 4.8, 0.1]} /><meshStandardMaterial color="#2f6db0" /></mesh>
+            <group key={`${x}${dz}`} position={[x, 0, z + dz]}>
+              <mesh position={[0, 2.4, 0]} castShadow><boxGeometry args={[0.11, 4.8, 0.11]} /><meshStandardMaterial color="#2563eb" metalness={0.55} roughness={0.36} /></mesh>
+              <mesh position={[0, 0.22, 0]}><boxGeometry args={[0.17, 0.44, 0.17]} /><meshStandardMaterial color="#eab308" metalness={0.3} roughness={0.42} /></mesh>
+            </group>
           )))}
           {[1.65, 3.28].map((y) => [-0.6, 0.6].map((dz) => (
             <mesh key={`${y}${dz}`} position={[0, y, z + dz]} castShadow><boxGeometry args={[len, 0.12, 0.08]} /><meshStandardMaterial color="#f28c28" /></mesh>
@@ -664,8 +675,17 @@ export function DockZone() {
           <mesh key={`${x}${z}`} position={[x, 0.5, z]} rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[0.5, 0.5, 0.3, 20]} /><meshStandardMaterial color="#151515" /></mesh>
         )))}
         <group position={[8.6, 0, 0]}>
-          <mesh position={[0, 1.7, 0]} castShadow><boxGeometry args={[2.4, 2.6, 2.5]} /><meshStandardMaterial color="#1f4e8c" metalness={0.3} roughness={0.4} /></mesh>
-          {[-1.1, 1.1].map((z) => <mesh key={z} position={[0.3, 0.5, z]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.5, 0.5, 0.3, 20]} /><meshStandardMaterial color="#151515" /></mesh>)}
+          <mesh position={[0, 1.7, 0]} castShadow><boxGeometry args={[2.4, 2.6, 2.5]} /><meshStandardMaterial color="#1f4e8c" metalness={0.38} roughness={0.32} /></mesh>
+          <mesh position={[1.22, 2.3, 0]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[2.15, 0.92]} /><meshStandardMaterial color="#9cc7e0" metalness={0.35} roughness={0.12} /></mesh>
+          <mesh position={[1.22, 1.25, 0]}><boxGeometry args={[0.06, 0.65, 1.75]} /><meshStandardMaterial color="#1f2937" metalness={0.7} roughness={0.35} /></mesh>
+          <mesh position={[1.26, 0.72, 0]}><boxGeometry args={[0.14, 0.28, 2.52]} /><meshStandardMaterial color="#374151" metalness={0.65} roughness={0.4} /></mesh>
+          {[-0.9, 0.9].map((z) => <mesh key={`dl-${z}`} position={[1.24, 0.92, z]}><boxGeometry args={[0.06, 0.18, 0.34]} /><meshStandardMaterial color="#fffbeb" emissive="#fde68a" emissiveIntensity={1.2} /></mesh>)}
+          {[-1.1, 1.1].map((z) => (
+            <group key={z} position={[0.3, 0.5, z]}>
+              <mesh rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.5, 0.5, 0.3, 20]} /><meshStandardMaterial color="#151515" roughness={0.9} /></mesh>
+              <mesh rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.28, 0.28, 0.32, 16]} /><meshStandardMaterial color="#cbd5e1" metalness={0.88} roughness={0.22} /></mesh>
+            </group>
+          ))}
         </group>
       </group>
     </group>
