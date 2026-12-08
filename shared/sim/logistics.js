@@ -1052,17 +1052,20 @@ export class Logistics {
   // ── Instantánea para el visor ─────────────────────────────────────────────
   snapshot() {
     const P = this.pal;
+    const parts = this.dryPad.parts || [], padN = parts.reduce((a, p) => a + p.boards, 0);
+    const padAvg = (k, d) => (padN ? parts.reduce((a, p) => a + p[k] * p.boards, 0) / padN : d);
     return {
       yard: this.yard,
       logTruck: { state: this.logTruck.state, x: +this.logTruck.x.toFixed(2), logs: this.logTruck.logs },
       logGantry: { ...rnd(this.logGantry.pos), carrying: this.logGantry.carrying, state: this.logGantry.state },
       deck: this.deck, saw: { state: this.saw.state, logX: +this.saw.logX.toFixed(2), species: this.saw.species }, outfeed: this.outfeed,
       stacker: { ...rnd(this.stacker.pos), carrying: this.stacker.carrying, state: this.stacker.state },
-      greenPad: { species: this.greenPad.species, layers: this.greenPad.layers, closing: this.greenPad.closing, q: +(this.greenPad.q ?? 1).toFixed(3) },
+      greenPad: { species: this.greenPad.species, layers: this.greenPad.layers, closing: this.greenPad.closing, q: +(this.greenPad.q ?? 1).toFixed(3), mc: this.greenPad.mc !== undefined ? Math.round(this.greenPad.mc) : null },
       kiln: { stacks: this.kiln.stacks.map((s) => ({ id: s.id, species: s.species, boards: s.boards, left: Math.max(0, Math.round(s.left)), q: +(s.q ?? 1).toFixed(3), mc: +(s.mc ?? MC_TARGET).toFixed(1) })), doorIn: +this.kiln.doorIn.toFixed(2), doorOut: +this.kiln.doorOut.toFixed(2), down: this.w.wood.kilnDown() },
-      dryPad: { species: this.dryPad.species, boards: this.dryPad.boards },
-      sec: this.sec.map((s) => (s ? { id: s.id, species: s.species, boards: s.boards, q: +(s.q ?? 1).toFixed(3) } : null)),
+      dryPad: { species: this.dryPad.species, boards: this.dryPad.boards, q: +padAvg('q', 0.95).toFixed(3), mc: +padAvg('mc', MC_TARGET).toFixed(1) },
+      sec: this.sec.map((s) => (s ? { id: s.id, species: s.species, boards: s.boards, q: +(s.q ?? 1).toFixed(3), mc: +(s.mc ?? MC_TARGET).toFixed(1) } : null)),
       sprinklers: this.w.wood.sprinklers, yardQ: Object.fromEntries(SPECIES_IDS.map((sp) => { const ls = this.w.wood.yardLots(sp); return [sp, ls.length ? +Math.min(...ls.map((l) => l.q)).toFixed(3) : null]; })),
+      yardMc: Object.fromEntries(SPECIES_IDS.map((sp) => { const ls = this.w.wood.yardLots(sp), n = ls.reduce((a, l) => a + l.logs, 0); return [sp, n ? Math.round(ls.reduce((a, l) => a + l.mc * l.logs, 0) / n) : null]; })),
       quarantine: Object.fromEntries(SPECIES_IDS.map((sp) => [sp, this.w.wood.lots.some((l) => l.species === sp && l.status === 'CUARENTENA' && l.logs > 0)])),
       pal: { q: P.q.map((v) => +v.toFixed(4)), clamp: +P.clamp.toFixed(3), gap: P.gap, carrying: P.carrying, state: P.state,
         target: P.target, pallets: P.pallets.map((p) => ({ index: p.index, present: p.present, items: p.items, wrap: +p.wrap.toFixed(3), ready: p.ready, closing: p.closing })) },
@@ -1070,7 +1073,7 @@ export class Logistics {
       agvs: this.agvs.map((a) => ({
         id: a.id, type: a.type, label: a.label, x: +a.x.toFixed(3), z: +a.z.toFixed(3), h: +a.h.toFixed(4), state: a.state, mission: a.mission,
         wait: a.wait, battery: +a.battery.toFixed(1), lift: +a.lift.toFixed(3), liftH: +a.liftH.toFixed(3), reach: +a.reach.toFixed(3), reachTo: a.reachTo,
-        load: a.load ? (a.load.kind === 'stack' ? { kind: 'stack', species: a.load.species, boards: a.load.boards, dry: a.load.dry, q: +(a.load.stack?.q ?? a.load.q ?? 1).toFixed(3) } : { kind: 'pallet', pallet: miniPallet(a.load.pallet) }) : null,
+        load: a.load ? (a.load.kind === 'stack' ? { kind: 'stack', species: a.load.species, boards: a.load.boards, dry: a.load.dry, q: +(a.load.stack?.q ?? a.load.q ?? 1).toFixed(3), mc: +(a.load.stack?.mc ?? a.load.mc ?? MC_TARGET).toFixed(1) } : { kind: 'pallet', pallet: miniPallet(a.load.pallet) }) : null,
         job: a.job ? { kind: a.job.kind, stackId: a.job.stackId, by: a.job.by } : undefined,
         path: a.state !== 'IDLE' && a.steps[0]?.kind === 'goto' && a.steps[0].path ? [[+a.x.toFixed(2), +a.z.toFixed(2)], ...a.steps[0].path.slice(a.steps[0].i)] : null,
         travel: Math.round(a.travel),

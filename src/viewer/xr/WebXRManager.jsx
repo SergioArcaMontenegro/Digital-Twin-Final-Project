@@ -21,6 +21,8 @@ import { live, useNet } from '../../net/client.js';
 import { useUI } from '../ui.js';
 import { VRTablet } from './VRTablet.jsx';
 import { VRControlsHud } from './VRBadges.jsx';
+import { WoodProbe } from './WoodProbe.jsx';
+import { XRQuality, XR_PROFILE } from './XRQuality.jsx';
 
 const FLOOR_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const TMP_V1 = new THREE.Vector3();
@@ -321,7 +323,7 @@ export function XRSessionBridge({ api, controls, plant }) {
     gl.xr.enabled = true;
     gl.xr.setReferenceSpaceType('local-floor');
     if (typeof gl.xr.setFramebufferScaleFactor === 'function') {
-      gl.xr.setFramebufferScaleFactor(1.25);
+      gl.xr.setFramebufferScaleFactor(XR_PROFILE.scale);
     }
 
     if (navigator.xr) {
@@ -946,6 +948,8 @@ export function XRSessionBridge({ api, controls, plant }) {
       </group>
       {/* Ventanita de instrucciones de movimiento (se activa/oculta con el botón B del mando derecho) */}
       <VRControlsHud visible={controlsHudVisible} />
+      <XRQuality />
+      <WoodProbe rigRef={rigRef} />
       {/* Punto luminoso de precisión sobre la tablet al apuntar */}
       <mesh ref={cursorRef} visible={false} frustumCulled={false}>
         <sphereGeometry args={[0.006, 12, 12]} />

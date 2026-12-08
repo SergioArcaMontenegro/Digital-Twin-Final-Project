@@ -151,7 +151,7 @@ function LogPiles() {
     <group>
       <group ref={root}>
         {Object.entries(meshes).map(([sp, slots]) => (
-          <group key={sp} userData={{ sp }}>{slots.map((p, i) => <Log key={i} species={sp} position={p} />)}</group>
+          <group key={sp} userData={{ sp, woodProbe: { kind: 'yard', sp } }}>{slots.map((p, i) => <Log key={i} species={sp} position={p} />)}</group>
         ))}
       </group>
       {Object.entries(G.pileZ).map(([sp, z]) => (
@@ -797,7 +797,7 @@ function GreenPad() {
   return (
     <group>
       <StackStand x={px} z={pz} />
-      <primitive object={st.group} position={[px, 0.45, pz]} />
+      <group userData={{ woodProbe: { kind: 'green' } }}><primitive object={st.group} position={[px, 0.45, pz]} /></group>
     </group>
   );
 }
@@ -828,14 +828,14 @@ export function KilnZone() {
   const hazardTex = useMemo(() => getHazardStripeTexture(2), []);
   // 12 huecos: 6 columnas × 2 filas, pilas orientadas en Z (como entran los AGV)
   const slots = useMemo(() => { const out = []; for (let r = 0; r < 2; r++) for (let c = 0; c < 6; c++) out.push([x0 + 1.5 + c * 2.6, z0 + 2.6 + r * 5]); return out; }, [x0, z0]);
-  const stacks = useMemo(() => slots.map(() => {
+  const stacks = useMemo(() => slots.map((_, i) => {
     const g = new THREE.Group();
     const b = new THREE.Mesh(BOX, sMat('pino', 'green'));
     b.scale.set(LOG_LEN, 0.78, 1.25); b.position.y = 0.45 + 0.39; b.castShadow = true;
     const tag = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: '#3ddc84' }));
     tag.scale.set(0.5, 0.25, 0.02); tag.position.set(0, 1.45, 0.64);
     g.add(b, tag);
-    g.userData = { b, tag };
+    g.userData = { b, tag, woodProbe: { kind: 'kiln', i } };
     return g;
   }), [slots]);
   const panel = useMemo(() => {
@@ -1011,7 +1011,7 @@ export function PlanerZone() {
         </group>
       </group>
       <StackStand x={px} z={pz} />
-      <primitive object={st.group} position={[px, 0.45, pz]} />
+      <group userData={{ woodProbe: { kind: 'dryPad' } }}><primitive object={st.group} position={[px, 0.45, pz]} /></group>
     </group>
   );
 }
