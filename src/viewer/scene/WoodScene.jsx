@@ -138,7 +138,7 @@ export function Forklift({ index, id }) {
               <meshStandardMaterial color="#374151" metalness={0.82} roughness={0.26} bumpMap={metalPbr.bumpMap} />
             </mesh>
           ))}
-          <group ref={stackG} position={[0.65, 0.055, 0]} rotation={[0, Math.PI / 2, 0]} scale={[0.55, 1, 0.55]}><primitive object={stack.group} /></group>
+          <group ref={stackG} userData={{ woodProbe: { kind: 'agv', id } }} position={[0.65, 0.055, 0]} rotation={[0, Math.PI / 2, 0]} scale={[0.55, 1, 0.55]}><primitive object={stack.group} /></group>
         </group>
         <mesh ref={beacon} position={[-0.9, 2.28, 0]}>
           <cylinderGeometry args={[0.07, 0.08, 0.15, 16]} />
@@ -163,14 +163,14 @@ export function DryStoreZone() {
   const clad = useMemo(() => getCladdingPBR(4, 2), []);
   const metalPbr = useMemo(() => getBrushedMetalPBR(), []);
   const hazardTex = useMemo(() => getHazardStripeTexture(1), []);
-  const stacks = useMemo(() => G.slots.map(() => {
+  const stacks = useMemo(() => G.slots.map((_, i) => {
     const grp = new THREE.Group();
     const b = new THREE.Mesh(BOX, sMat('pino', 'dry'));
     b.scale.set(3.2, 0.78, 1.25); b.position.y = 0.45 + 0.39; b.castShadow = true;
     const tag = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: '#3ddc84' }));
     tag.scale.set(0.45, 0.22, 0.02); tag.position.set(0, 1.4, 0.64);
     grp.add(b, tag);
-    grp.userData = { b, tag };
+    grp.userData = { b, tag, woodProbe: { kind: 'sec', i } };
     return grp;
   }), [G.slots]);
   useFrame(() => {

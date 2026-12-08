@@ -531,7 +531,7 @@ function Agv({ index, id, type }) {
             <meshBasicMaterial map={spotTex} transparent opacity={0.9} depthWrite={false} toneMapped={false} />
           </mesh>
 
-          {!isFork && <group ref={stackG}><primitive object={stack.group} /></group>}
+          {!isFork && <group ref={stackG} userData={{ woodProbe: { kind: 'agv', id } }}><primitive object={stack.group} /></group>}
           {selected && (
             <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.024, 0]}>
               <ringGeometry args={[1.55, 1.72, 48]} />

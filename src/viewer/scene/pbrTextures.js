@@ -7,7 +7,7 @@ import * as THREE from 'three';
 
 const cache = new Map();
 
-function makeTex(key, w, h, draw, { srgb = true, repeat = [1, 1], anisotropy = 8 } = {}) {
+function makeTex(key, w, h, draw, { srgb = true, repeat = [1, 1], anisotropy = 16 } = {}) {
   if (cache.has(key)) return cache.get(key);
   const c = document.createElement('canvas');
   c.width = w;
