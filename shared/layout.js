@@ -213,21 +213,22 @@ export function buildPlant(placementsIn) {
   for (let i = 1; i < conveyor.pts.length; i++) obstacles.push({ zone: 'CINTA', rect: segRect(conveyor.pts[i - 1], conveyor.pts[i]) });
   for (const o of obstacles) nav.markRect(...o.rect, AGV_R);
 
-  // Carriles AGV preferentes (coinciden con la señalización pintada en el suelo)
+  // Carriles AGV preferentes ajustados al eje central de las flechas pintadas en el suelo
   const agvLanes = [
-    [-50, -2.3, 58, 5.3],       // Bulevar central AGV (doble sentido)
-    [-47.1, -11.5, -42.9, -2.0], // Ramal oeste hacia Secadero / Cepilladora
-    [-63, -15.5, -42.9, -9.0],   // Acceso frontal Secadero / Cepilladora
-    [-60, 0.0, -47.0, 8.0],      // Acceso almacén de secos
-    [-23.0, 5.0, -19.0, 14.5],   // Ramal hacia pila verde del Aserradero
-    [-29.0, 11.8, -19.0, 15.2],  // Entrada pila verde Aserradero
-    [14.3, 5.0, 19.7, 21.5],     // Ramal hacia Base AGV
-    [10.5, 19.5, 23.5, 25.0],    // Playa de maniobra Base AGV
-    [39.9, -9.5, 44.1, -2.0],    // Ramal Paletizado puesto A
-    [52.0, -15.0, 56.0, -2.0],   // Ramal Paletizado puesto B
-    [28.5, 5.0, 32.5, 17.5],     // Ramal oeste Almacén
-    [57.5, 5.0, 61.5, 17.5],     // Ramal este Almacén / Muelle
-    [30.0, 13.9, 65.0, 18.1],    // Pasillo interior Almacén → Muelle
+    [-50, -1.2, 59.5, 0.4, -1],     // Bulevar central norte (eje z=-0.4) → dirección OESTE (-X)
+    [-50, 2.6, 59.5, 4.2, 1],       // Bulevar central sur (eje z=+3.4) → dirección ESTE (+X)
+    [-46.0, -13.0, -44.0, 4.2, 0],  // Ramal oeste hacia Secadero / Cepilladora (eje x=-45)
+    [-62.0, -14.0, -40.5, -11.0, 0],// Acceso frontal Secadero / Cepilladora
+    [-60.0, 0.0, -47.0, 7.5, 0],    // Acceso almacén de secos
+    [-22.0, -1.2, -20.0, 14.2, 0],  // Ramal hacia pila verde del Aserradero (eje x=-21)
+    [-29.5, 12.6, -20.0, 14.6, 0],  // Entrada pila verde Aserradero (eje z=13.6)
+    [16.0, -1.2, 18.0, 21.5, 0],    // Ramal hacia Base AGV (eje x=17)
+    [10.5, 20.5, 23.5, 24.5, 0],    // Playa de maniobra Base AGV
+    [41.0, -10.5, 43.0, 4.2, 0],    // Ramal Paletizado puesto A (eje x=42)
+    [53.0, -15.5, 55.0, 4.2, 0],    // Ramal Paletizado puesto B (eje x=54)
+    [29.5, -1.2, 31.5, 16.8, 0],    // Ramal oeste Almacén (eje x=30.5)
+    [58.5, -1.2, 60.5, 16.8, 0],    // Ramal este Almacén / Muelle (eje x=59.5)
+    [29.5, 15.0, 65.5, 17.0, 0],    // Pasillo interior Almacén → Muelle (eje z=16)
   ];
   for (const lane of agvLanes) nav.markLane(...lane);
 

@@ -2,15 +2,20 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { SPECIES, MC_TARGET } from '../../../shared/config.js';
+import { SPECIES, PRODUCTS, MC_TARGET, WOOD } from '../../../shared/config.js';
 import { live, useNet } from '../../net/client.js';
 
 const NEAR = 0.15;
 const FAR = 0.3;
 const LINGER = 1.2;
+const PIN_DURATION = 6.0;
+const RAY_MAX_DIST = 28;
 const JOINTS = ['index-finger-tip', 'middle-finger-metacarpal'];
 const W = 768;
 const H = 360;
+const TMP_HIT = new THREE.Vector3();
+const TMP_CAM = new THREE.Vector3();
+const TMP_DIR = new THREE.Vector3();
 
 const n1 = (v) => Number(v).toLocaleString('es-ES', { maximumFractionDigits: 1 });
 const n0 = (v) => Math.round(Number(v)).toLocaleString('es-ES');
@@ -92,15 +97,103 @@ export function woodInfo(ref) {
       color: riskColor(null, p.q),
     };
   }
+  if (ref.kind === 'logTruck') {
+    const sp = lg.logTruck?.logs?.[0];
+    if (!sp || !lg.logTruck?.logs?.length) return null;
+    const mc = WOOD[sp]?.mc0 ?? 85;
+    return {
+      title: `Camión de troncos · ${spName(sp).toLowerCase()}`,
+      value: mcText(mc, n0),
+      lines: [`${lg.logTruck.logs.length} troncos recién llegados`, 'Madera verde en descarga hacia el patio'],
+      color: '#38bdf8',
+    };
+  }
+  if (ref.kind === 'logGantry') {
+    const sp = lg.logGantry?.carrying;
+    if (!sp) return null;
+    const mc = lg.yardMc?.[sp] ?? WOOD[sp]?.mc0 ?? 85;
+    return {
+      title: `Tronco en grúa · ${spName(sp).toLowerCase()}`,
+      value: mcText(mc, n0),
+      lines: [lg.logGantry?.state || 'En traslado hacia la sierra', `Calidad ${pct(lg.yardQ?.[sp])}`],
+      color: riskColor(null, lg.yardQ?.[sp]),
+    };
+  }
+  if (ref.kind === 'saw') {
+    const sp = lg.saw?.species || lg.deck;
+    if (!sp) return null;
+    const mc = lg.yardMc?.[sp] ?? WOOD[sp]?.mc0 ?? 85;
+    return {
+      title: `Sierra principal · ${spName(sp).toLowerCase()}`,
+      value: mcText(mc, n0),
+      lines: [lg.saw?.state === 'CUT' ? 'Cortando tronco en 5 capas apiladas' : 'Tronco preparado en carro de corte', `Calidad ${pct(lg.yardQ?.[sp])}`],
+      color: riskColor(null, lg.yardQ?.[sp]),
+    };
+  }
+  if (ref.kind === 'outfeed' || ref.kind === 'stacker') {
+    const sp = ref.kind === 'outfeed' ? (lg.outfeed || (lg.saw?.state === 'CUT' ? lg.saw.species : null)) : lg.stacker?.carrying;
+    if (!sp) return null;
+    const mc = lg.yardMc?.[sp] ?? WOOD[sp]?.mc0 ?? 85;
+    return {
+      title: `${ref.kind === 'outfeed' ? 'Salida aserradero' : 'Pórtico apilador'} · ${spName(sp).toLowerCase()}`,
+      value: mcText(mc, n0),
+      lines: ['5 capas de madera verde recién aserradas', `El secadero la bajará al ${MC_TARGET} %`],
+      color: riskColor(null, lg.yardQ?.[sp]),
+    };
+  }
   if (ref.kind === 'agv') {
     const a = lg.agvs?.find((x) => x.id === ref.id);
     const ld = a?.load;
-    if (!ld || ld.kind !== 'stack') return null;
+    if (!ld) return null;
+    if (ld.kind === 'stack') {
+      return {
+        title: `${a.id} · lleva una pila ${ld.dry ? 'seca' : 'verde'}`,
+        value: mcText(ld.mc, ld.dry ? n1 : n0),
+        lines: [`${spName(ld.species)} · ${ld.boards} tablas · calidad ${pct(ld.q)}`, ld.dry ? `Objetivo de secado: ${MC_TARGET} %` : 'Camino del secadero'],
+        color: riskColor(null, ld.q),
+      };
+    }
+    if (ld.kind === 'pallet' && ld.pallet) {
+      const p = ld.pallet;
+      return {
+        title: `${a.id} · palé ${p.id || ''} (${spName(p.species).toLowerCase()})`,
+        value: mcText(MC_TARGET),
+        lines: [`${p.units || ''} ${PRODUCTS[p.product]?.unit || 'uds'} · madera seca estabilizada`, 'Producto terminado listo para expedición'],
+        color: '#22c55e',
+      };
+    }
+    return null;
+  }
+  if (ref.kind === 'tray') {
+    const tray = (live.tick?.line?.trays || []).find((t) => t && t.uid === ref.uid);
+    if (!tray) return null;
+    const mc = lg.dryPad?.species === tray.species && lg.dryPad?.mc != null ? lg.dryPad.mc : MC_TARGET;
     return {
-      title: `${a.id} · lleva una pila ${ld.dry ? 'seca' : 'verde'}`,
-      value: mcText(ld.mc, ld.dry ? n1 : n0),
-      lines: [`${spName(ld.species)} · ${ld.boards} tablas · calidad ${pct(ld.q)}`, ld.dry ? `Objetivo de secado: ${MC_TARGET} %` : 'Camino del secadero'],
-      color: riskColor(null, ld.q),
+      title: `${PRODUCTS[tray.product]?.short || tray.product} · ${spName(tray.species).toLowerCase()}`,
+      value: mcText(mc),
+      lines: ['Pieza seca en línea de fabricación', `Estabilizada en objetivo (${MC_TARGET} %)`],
+      color: '#22c55e',
+    };
+  }
+  if (ref.kind === 'palStation') {
+    const p = lg.pal?.pallets?.[ref.index];
+    if (!p?.present || !p.items?.length) return null;
+    const first = p.items[0];
+    return {
+      title: `Paletizado · ${spName(first.species).toLowerCase()}`,
+      value: mcText(MC_TARGET),
+      lines: [`${p.items.length} uds de ${PRODUCTS[first.product]?.short?.toLowerCase() || first.product}`, `Madera seca estabilizada (${MC_TARGET} %)`],
+      color: '#22c55e',
+    };
+  }
+  if (ref.kind === 'warehouse') {
+    const p = live.scene?.slots?.[ref.slotKey];
+    if (!p) return null;
+    return {
+      title: `Almacén · ${p.id || ''} (${spName(p.species).toLowerCase()})`,
+      value: mcText(MC_TARGET),
+      lines: [`${p.units || ''} ${PRODUCTS[p.product]?.unit || 'uds'} · producto terminado`, `Madera seca controlada (${MC_TARGET} %)`],
+      color: '#22c55e',
     };
   }
   return null;
@@ -167,12 +260,12 @@ function pulse(src) {
   }
 }
 
-/** Detecta la mano (o el mando) a menos de 15 cm de una pieza de madera y muestra su humedad. */
-export function WoodProbe({ rigRef }) {
+/** Detecta madera por puntero+gatillo desde cualquier mando o por cercanía de la mano (<15 cm). */
+export function WoodProbe({ rigRef, probeApiRef }) {
   const { gl, scene, camera } = useThree();
   const card = useRef(null);
   const hands = useRef([]);
-  const S = useRef({ targets: [], scanT: 9, boxT: 9, probeT: 9, drawT: 0, cur: null, lost: 0, anchor: new THREE.Vector3() });
+  const S = useRef({ targets: [], scanT: 9, boxT: 9, probeT: 9, drawT: 0, cur: null, lost: 0, pinUntil: 0, pinned: false, anchor: new THREE.Vector3(), scale: 1 });
   const { canvas, texture } = useMemo(() => {
     const c = document.createElement('canvas');
     c.width = W;
@@ -215,7 +308,66 @@ export function WoodProbe({ rigRef }) {
       },
       targets: () => S.current.targets.filter((t) => !t.box.isEmpty()).map((t) => ({ key: t.key, min: t.box.min.toArray(), max: t.box.max.toArray() })),
     };
+    const refreshTargets = () => {
+      const list = [];
+      scene.traverse((o) => {
+        if (o.userData?.woodProbe) {
+          const box = new THREE.Box3();
+          if (isShown(o)) visibleBox(o, box);
+          list.push({ obj: o, ref: o.userData.woodProbe, box, key: JSON.stringify(o.userData.woodProbe) });
+        }
+      });
+      S.current.targets = list;
+    };
+
+    if (probeApiRef) {
+      probeApiRef.current = {
+        raycastWood(raycaster) {
+          if (!S.current.targets.length) refreshTargets();
+          let best = null;
+          for (const t of S.current.targets) {
+            if (!isShown(t.obj)) continue;
+            if (t.box.isEmpty()) visibleBox(t.obj, t.box);
+            if (t.box.isEmpty()) continue;
+            const hit = raycaster.ray.intersectBox(t.box, TMP_HIT);
+            if (!hit) continue;
+            const dist = raycaster.ray.origin.distanceTo(hit);
+            if (dist > RAY_MAX_DIST) continue;
+            const info = woodInfo(t.ref);
+            if (!info) continue;
+            if (!best || dist < best.distance) {
+              best = { t, point: hit.clone(), distance: dist, info };
+            }
+          }
+          return best;
+        },
+        pinTarget(hit, src) {
+          if (!hit) return;
+          const st = S.current;
+          pulse(src);
+          st.cur = { key: hit.t.key, ref: hit.t.ref, t: hit.t, info: hit.info };
+          st.pinned = true;
+          st.pinUntil = performance.now() * 0.001 + PIN_DURATION;
+          st.lost = 0;
+          st.drawT = -1;
+          camera.getWorldPosition(TMP_CAM);
+          TMP_DIR.copy(hit.point).sub(TMP_CAM);
+          const dist = TMP_DIR.length() || 1;
+          TMP_DIR.divideScalar(dist);
+          const placeDist = Math.min(1.15, Math.max(0.55, dist * 0.65));
+          st.anchor.copy(TMP_CAM).addScaledVector(TMP_DIR, placeDist);
+          st.anchor.y = Math.max(st.anchor.y + 0.14, 0.9);
+          st.scale = placeDist >= 0.9 ? 1.25 : 1.0;
+        },
+        clearPin() {
+          S.current.pinned = false;
+          S.current.pinUntil = 0;
+          S.current.cur = null;
+        },
+      };
+    }
     return () => {
+      if (probeApiRef) probeApiRef.current = null;
       list.forEach((e) => {
         e.hand.removeEventListener('connected', e.on);
         e.hand.removeEventListener('disconnected', e.off);
@@ -223,7 +375,7 @@ export function WoodProbe({ rigRef }) {
       });
       delete window.__gdWoodProbe;
     };
-  }, [gl, rigRef]);
+  }, [camera, gl, probeApiRef, rigRef, scene]);
 
   useFrame(({ clock }) => {
     const st = S.current;
@@ -250,7 +402,12 @@ export function WoodProbe({ rigRef }) {
       }
     }
 
-    if (now - st.probeT > 0.05) {
+    if (st.pinned) {
+      if (performance.now() * 0.001 > st.pinUntil) {
+        st.pinned = false;
+        st.cur = null;
+      }
+    } else if (now - st.probeT > 0.05) {
       st.probeT = now;
       const pts = [];
       for (const e of hands.current) {
@@ -281,6 +438,7 @@ export function WoodProbe({ rigRef }) {
           }
           st.cur = { key: best.t.key, ref: best.t.ref, t: best.t, info };
           st.lost = 0;
+          st.scale = 1.0;
           best.t.box.clampPoint(best.q.p, st.anchor);
           st.anchor.lerp(best.q.p, 0.5);
           st.anchor.y = Math.max(st.anchor.y, best.q.p.y) + 0.17;
@@ -304,8 +462,10 @@ export function WoodProbe({ rigRef }) {
       outline.material.color.set(st.cur.info.color);
     }
     m.visible = true;
+    m.scale.setScalar(st.scale || 1);
     m.position.copy(st.anchor);
-    m.lookAt(camera.getWorldPosition(new THREE.Vector3()));
+    m.lookAt(camera.getWorldPosition(TMP_CAM));
+    if (isShown(st.cur.t.obj)) visibleBox(st.cur.t.obj, st.cur.t.box);
     outline.box.copy(st.cur.t.box).expandByScalar(0.03);
     outline.visible = !outline.box.isEmpty();
   });

@@ -72,9 +72,10 @@ export function VRRobotBadge({ robotId, position = [0, 3.15, 0] }) {
 
     const isFault = r?.status === 'FAULT';
     const isMaint = r?.status === 'MAINT';
-    const isWarn = r && !isFault && !isMaint && (r.temp >= T_ALARM - 10 || r.rul < 24);
-    const col = isFault ? '#ef4444' : isMaint ? '#38bdf8' : isWarn ? '#f59e0b' : '#22c55e';
-    const stText = isFault ? 'AVERÍA' : isMaint ? 'MANT.' : isWarn ? 'AVISO' : 'ACTIVO';
+    const isStop = r?.status === 'STOP';
+    const isWarn = r && !isFault && !isMaint && !isStop && (r.temp >= T_ALARM - 10 || r.rul < 24);
+    const col = isFault ? '#ef4444' : isMaint ? '#38bdf8' : isStop ? '#f59e0b' : isWarn ? '#f59e0b' : '#22c55e';
+    const stText = isFault ? 'AVERÍA' : isMaint ? 'MANT.' : isStop ? 'PARADO' : isWarn ? 'AVISO' : 'ACTIVO';
 
     // Tarjeta base oscura de alto contraste
     ctx.fillStyle = '#0c1522';
@@ -327,7 +328,7 @@ export function VRControlsHud({ visible = false }) {
 
     const rows = [
       ['STICK DER.', 'Caminar / Lateral', '#38bdf8'],
-      ['STICK IZQ.', 'Girar / Caminar', '#38bdf8'],
+      ['STICK IZQ.', 'Subir / bajar cámara', '#38bdf8'],
       ['GATILLO DER.', 'Saltar · Pulsar', '#4ade80'],
       ['GATILLO IZQ.', 'Seleccionar 3D', '#4ade80'],
       ['GRIP LATERAL', 'Mover Tablet VR', '#fbbf24'],

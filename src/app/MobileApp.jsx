@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { connect, useNet } from '../net/client.js';
 import {
-  PRODUCTS, SPECIES, SPECIES_IDS, TONES, ROLES, SHIFTS, POSTS, fmtEur, fmtClock, fmtDur, onShift, BOARDS_PER_LOG,
+  PRODUCTS, SPECIES, SPECIES_IDS, TONES, ROLES, SHIFTS, POSTS, fmtEur, fmtClock, fmtDur, onShift, BOARDS_PER_LOG, LAYERS_PER_STACK,
 } from '../../shared/config.js';
 import { ZONES, ZONE_IDS } from '../../shared/zones.js';
 import { T_ALARM } from '../../shared/sim/twin.js';
@@ -168,7 +168,7 @@ function SawHome({ st }) {
       </section>
       <section className="card">
         <h2>Secadero</h2>
-        <div className="kv"><span>Pila verde</span><b>{st.greenPad.layers}/6 capas {st.greenPad.species ? `· ${SPECIES[st.greenPad.species].name.toLowerCase()}` : ''}</b></div>
+        <div className="kv"><span>Pila verde</span><b>{st.greenPad.layers}/{LAYERS_PER_STACK} capas {st.greenPad.species ? `· ${SPECIES[st.greenPad.species].name.toLowerCase()}` : ''}</b></div>
         {st.kiln.map((k, i) => <div key={i} className="kv"><span>{SPECIES[k.species].name}</span><b className={k.left ? 'warn' : 'ok'}>{k.left ? `seca en ${fmtDur(k.left)}` : 'seca'}</b></div>)}
       </section>
     </>

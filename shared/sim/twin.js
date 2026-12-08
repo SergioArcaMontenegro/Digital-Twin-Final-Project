@@ -39,7 +39,7 @@ export class Twin {
       const s = saved.robots?.[def.id] || {};
       this.robots[def.id] = {
         id: def.id, def, cellId: def.cellId, index: def.index,
-        status: s.status === 'MAINT' ? 'RUN' : s.status || 'RUN', reason: s.reason || '', until: 0, repairing: false,
+        status: s.status === 'MAINT' ? 'RUN' : (s.status || 'RUN'), reason: s.reason || '', until: 0, repairing: false,
         share: s.share ?? 1, speed: s.speed ?? 1, accelF: 1, accelUntil: s.accelUntil || 0,
         temp: s.temp ?? 45, measured: s.temp ?? 45, wear: s.wear ?? def.wear0, i2t: s.i2t || 0,
         duty: s.duty ?? 0.4, current: 0, cycles: s.cycles || 0, rul: 0,
@@ -56,7 +56,7 @@ export class Twin {
   serialize() {
     const robots = {};
     for (const r of Object.values(this.robots)) {
-      robots[r.id] = { status: r.status === 'FAULT' ? 'FAULT' : 'RUN', reason: r.status === 'FAULT' ? r.reason : '', share: r.share, speed: r.speed, accelUntil: r.accelUntil, temp: r.temp, wear: r.wear, i2t: r.i2t, duty: r.duty, cycles: r.cycles, rthEst: r.rthEst };
+      robots[r.id] = { status: (r.status === 'FAULT' || r.status === 'STOP') ? r.status : 'RUN', reason: (r.status === 'FAULT' || r.status === 'STOP') ? r.reason : '', share: r.share, speed: r.speed, accelUntil: r.accelUntil, temp: r.temp, wear: r.wear, i2t: r.i2t, duty: r.duty, cycles: r.cycles, rthEst: r.rthEst };
     }
     return { robots, mix: this.mix, recommendation: this.recommendation, otCounter: this.otCounter };
   }
@@ -189,6 +189,42 @@ export class Twin {
     this.w.staff.closeTaskByRef(`PREV:${r.id}`);
     this.w.log('ok', `${r.id}: mantenimiento preventivo terminado · vuelve a producción`);
     this.w.robotsChanged(r.cellId);
+  }
+
+  /** Parada o arranque manual de un brazo robótico (desde VR, visor o administración). */
+  setStopped(robotId, stopped, by = 'Gerencia') {
+    const r = this.robots[robotId];
+    if (!r) return { ok: false, error: 'Robot desconocido' };
+    if (r.status === 'FAULT') return { ok: false, error: `${r.id} está en avería` };
+    if (stopped) {
+      if (r.status === 'STOP') return { ok: true };
+      r.status = 'STOP'; r.reason = `Parado por ${by}`; r.working = false;
+      this.w.log('warn', `${by}: parada manual de ${r.id}`);
+    } else {
+      if (r.status === 'RUN') return { ok: true };
+      r.status = 'RUN'; r.reason = '';
+      this.w.log('ok', `${by}: rearme manual de ${r.id} · vuelve a producción`);
+    }
+    this.w.robotsChanged(r.cellId);
+    return { ok: true };
+  }
+
+  /** Parada o arranque global de todos los robots operativos. */
+  setAllStopped(stopped, by = 'Gerencia') {
+    const touched = new Set();
+    for (const r of Object.values(this.robots)) {
+      if (r.status === 'FAULT') continue;
+      if (stopped && r.status !== 'STOP') {
+        r.status = 'STOP'; r.reason = `Parada global (${by})`; r.working = false;
+        touched.add(r.cellId);
+      } else if (!stopped && r.status === 'STOP') {
+        r.status = 'RUN'; r.reason = '';
+        touched.add(r.cellId);
+      }
+    }
+    for (const cid of touched) this.w.robotsChanged(cid);
+    this.w.log(stopped ? 'warn' : 'ok', `${by}: ${stopped ? 'parada general de todos los robots' : 'arranque general de robots'}`);
+    return { ok: true };
   }
 
   // ── ¿Qué pasaría si…? ────────────────────────────────────────────────────

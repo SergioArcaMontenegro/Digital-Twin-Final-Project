@@ -18,7 +18,7 @@
 // registrado con su motivo.
 // ─────────────────────────────────────────────────────────────────────────────
 import {
-  PRODUCTS, SPECIES, SPECIES_IDS, BOARDS_PER_LOG, ROBOT_CELLS, POSTS, ROLES, SHIFTS, COSTS, fmtEur, fmtDur,
+  PRODUCTS, SPECIES, SPECIES_IDS, BOARDS_PER_LOG, BOARDS_PER_LAYER, ROBOT_CELLS, POSTS, ROLES, SHIFTS, COSTS, fmtEur, fmtDur,
 } from '../config.js';
 import { ZONES } from '../zones.js';
 import { T_ALARM, slowdown } from './twin.js';
@@ -91,7 +91,7 @@ export class Autopilot {
     for (const s of L.sec || []) if (s && s.species === species) out.push([t + MOVE, s.boards, 'almacén de secos']);
     for (const s of L.kiln.stacks) if (s.species === species) out.push([t + Math.max(0, s.left) + MOVE, s.boards, s.left > 0 ? 'secadero' : 'pila seca']);
     for (const a of L.agvs) if (a.load?.kind === 'stack' && a.load.species === species) out.push([t + (a.load.dry ? MOVE : K + MOVE), a.load.boards, 'en AGV']);
-    if (L.greenPad.species === species && L.greenPad.layers) out.push([t + K + MOVE + 300, L.greenPad.layers * BOARDS_PER_LOG, 'pila verde']);
+    if (L.greenPad.species === species && L.greenPad.layers) out.push([t + K + MOVE + 300, L.greenPad.layers * BOARDS_PER_LAYER, 'pila verde']);
     if (L.yard[species]) out.push([t + SAW + K + MOVE, L.yard[species] * BOARDS_PER_LOG, 'patio de troncos']);
     for (const [p, unloaded] of this.truckQueue()) if (p.species === species) out.push([unloaded + SAW + K + MOVE, p.logs * BOARDS_PER_LOG, `camión ${p.id}`]);
     out.sort((a, b) => a[0] - b[0]);

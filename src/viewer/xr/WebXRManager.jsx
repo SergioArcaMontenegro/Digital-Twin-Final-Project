@@ -6,7 +6,7 @@
 //       - Agarrar (grip): agarrar / mover la Tablet VR 3D (al soltar queda flotando)
 //       - Botón B: mostrar / guardar la Tablet VR
 //   · Mando izquierdo:
-//       - Joystick X: girar suavemente · Joystick Y: caminar adelante / atrás
+//       - Joystick Y: subir / bajar altura de la cámara (sin desplazamiento ni giro)
 //       - Gatillo (trigger): seleccionar robots/AGVs y pulsar botones de la tablet
 //       - Agarrar (grip): agarrar la Tablet VR con la mano izquierda
 //       - Botón X: teletransporte al suelo · Botón Y: mostrar / guardar Tablet VR
@@ -16,10 +16,11 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
 import { HALL, SIM_SPEEDS } from '../../../shared/config.js';
+import { buildPlant } from '../../../shared/layout.js';
 import { DEFAULT_PLACEMENTS, ZONES } from '../../../shared/zones.js';
 import { live, useNet } from '../../net/client.js';
 import { useUI } from '../ui.js';
-import { VRTablet } from './VRTablet.jsx';
+import { MOVABLE_ZONES, VRTablet } from './VRTablet.jsx';
 import { VRControlsHud } from './VRBadges.jsx';
 import { WoodProbe } from './WoodProbe.jsx';
 import { XRQuality, XR_PROFILE } from './XRQuality.jsx';
@@ -225,7 +226,8 @@ function createLaserLine() {
 /** Calcula una posición de teletransporte cómoda frente a una zona de la planta. */
 function zoneTeleportPose(zoneId) {
   if (zoneId === 'CENTER') return { x: 0, z: 5.5, rotY: 0 };
-  const placements = useNet.getState().scene?.placements || DEFAULT_PLACEMENTS;
+  const ui = useUI.getState();
+  const placements = (ui.edit && ui.draft) || useNet.getState().scene?.placements || DEFAULT_PLACEMENTS;
   const pl = placements[zoneId];
   const def = ZONES[zoneId];
   if (!pl || !def) return { x: 0, z: 5.5, rotY: 0 };
@@ -251,10 +253,12 @@ export function XRSessionBridge({ api, controls, plant }) {
   const reticleRef = useRef(null);
   const cursorRef = useRef(null);
   const selectTargets = useRef([]);
+  const woodProbeRef = useRef(null);
   const savedPose = useRef(null);
 
   // Estado físico y de interacción VR
   const jumpVel = useRef(0);
+  const baseHeightRef = useRef(0); // altura manual de cámara ajustada con el joystick izquierdo
   const heldHandRef = useRef(null); // 'left' | 'right' | null
   const heldCtrlRef = useRef(null); // THREE.Group del mando que sujeta la tablet
   const pendingPlaceInFront = useRef(false);
@@ -273,7 +277,12 @@ export function XRSessionBridge({ api, controls, plant }) {
   const [controlsHudVisible, setControlsHudVisible] = useState(false);
   const [tabletTab, setTabletTab] = useState('planta');
   const [heldHand, setHeldHand] = useState(null);
-  const [tickSnap, setTickSnap] = useState({ running: true, speed: 1 });
+  const [tickSnap, setTickSnap] = useState({ running: true, speed: 1, rev: 0 });
+  const [editStep, setEditStep] = useState(2);
+  const [statusMsg, setStatusMsg] = useState(null);
+  const editStepRef = useRef(2);
+  editStepRef.current = editStep;
+  const statusTimer = useRef(null);
   const tabletVisibleRef = useRef(true);
   tabletVisibleRef.current = tabletVisible;
   const controlsHudVisibleRef = useRef(false);
@@ -363,6 +372,7 @@ export function XRSessionBridge({ api, controls, plant }) {
       ctrl.add(createLaserLine());
       ctrl.addEventListener('connected', (e) => {
         ctrl.userData.handedness = e.data?.handedness || 'unknown';
+        ctrl.userData.inputSource = e.data || null;
       });
       ctrl.addEventListener('disconnected', () => {
         if (heldCtrlRef.current === ctrl) {
@@ -371,6 +381,7 @@ export function XRSessionBridge({ api, controls, plant }) {
           setHeldHand(null);
         }
         ctrl.userData.handedness = 'unknown';
+        ctrl.userData.inputSource = null;
       });
       rig.add(ctrl);
 
@@ -405,7 +416,7 @@ export function XRSessionBridge({ api, controls, plant }) {
 
     const triggerJump = () => {
       if (!rigRef.current) return;
-      if (rigRef.current.position.y <= 0.04 && jumpVel.current <= 0.1) {
+      if (rigRef.current.position.y <= baseHeightRef.current + 0.04 && jumpVel.current <= 0.1) {
         jumpVel.current = JUMP_VELOCITY;
       }
     };
@@ -416,10 +427,32 @@ export function XRSessionBridge({ api, controls, plant }) {
       pressTimer.current = setTimeout(() => { pressedAction.current = null; }, 160);
     };
 
+    const showStatus = (text, tone = 'info') => {
+      setStatusMsg({ text, tone });
+      if (statusTimer.current) clearTimeout(statusTimer.current);
+      statusTimer.current = setTimeout(() => setStatusMsg(null), 4000);
+    };
+
+    const ensureDraft = (preferredZone = null) => {
+      const ui = useUI.getState();
+      const base = useNet.getState().scene?.placements || DEFAULT_PLACEMENTS;
+      let draft = ui.draft;
+      if (!ui.edit || !draft) {
+        ui.setEdit(true, base);
+        draft = useUI.getState().draft;
+      }
+      const zone = preferredZone || (ui.editZone && ZONES[ui.editZone]?.movable ? ui.editZone : 'CNC');
+      if (useUI.getState().editZone !== zone) useUI.getState().setEditZone(zone);
+      return { draft, zone };
+    };
+
     const runAction = async ({ action, payload, key }) => {
       flashPressed(key);
       if (action === 'tab') {
         setTabletTab(payload);
+        if (payload === 'editar' && !useUI.getState().editZone) {
+          useUI.getState().setEditZone('CNC');
+        }
         return;
       }
       if (action === 'close') {
@@ -439,13 +472,17 @@ export function XRSessionBridge({ api, controls, plant }) {
       }
       if (action === 'togglePause') {
         const running = live.tick?.running ?? true;
-        await api.action('setRunning', { running: !running });
-        setTickSnap((s) => ({ ...s, running: !running }));
+        const res = await api.action('setRunning', { running: !running });
+        if (!res?.ok) { showStatus(res?.error || 'Inicia sesión como gerencia para parar la fábrica', 'err'); return; }
+        setTickSnap((s) => ({ ...s, running: !running, rev: s.rev + 1 }));
+        showStatus(!running ? '✓ Fábrica en marcha' : 'Fábrica en pausa', !running ? 'ok' : 'info');
         return;
       }
       if (action === 'toggleAuto') {
         const autoMode = useNet.getState().state?.settings?.autoMode ?? false;
-        await api.action('setSetting', { key: 'autoMode', value: !autoMode });
+        const res = await api.action('setSetting', { key: 'autoMode', value: !autoMode });
+        if (!res?.ok) { showStatus(res?.error || 'Se requiere gerencia para cambiar el modo automático', 'err'); return; }
+        showStatus(!autoMode ? '✓ Modo automático activado' : 'Modo manual activado', 'ok');
         return;
       }
       if (action === 'simSpeedDown' || action === 'simSpeedUp') {
@@ -453,8 +490,10 @@ export function XRSessionBridge({ api, controls, plant }) {
         const idx = Math.max(0, SIM_SPEEDS.indexOf(cur));
         const nextIdx = Math.max(0, Math.min(SIM_SPEEDS.length - 1, idx + (action === 'simSpeedUp' ? 1 : -1)));
         const next = SIM_SPEEDS[nextIdx];
-        await api.action('setSimSpeed', { speed: next });
-        setTickSnap((s) => ({ ...s, speed: next }));
+        const res = await api.action('setSimSpeed', { speed: next });
+        if (!res?.ok) { showStatus(res?.error || 'Se requiere gerencia para cambiar la velocidad', 'err'); return; }
+        setTickSnap((s) => ({ ...s, speed: next, rev: s.rev + 1 }));
+        showStatus(`Velocidad de simulación ×${next}`, 'ok');
         return;
       }
       if (action === 'prevRobot' || action === 'nextRobot') {
@@ -466,14 +505,109 @@ export function XRSessionBridge({ api, controls, plant }) {
         useUI.getState().select(next);
         return;
       }
+      if (action === 'toggleRobotStop') {
+        const ids = Object.keys(live.tick?.robots || {});
+        const sel = (useUI.getState().selected && live.tick?.robots?.[useUI.getState().selected]) ? useUI.getState().selected : ids[0];
+        const r = sel && live.tick?.robots?.[sel];
+        if (!r) return;
+        const stopped = r.status !== 'STOP';
+        const res = await api.action('setRobot', { robotId: sel, stopped });
+        if (!res?.ok) { showStatus(res?.error || 'Inicia sesión como gerencia para parar robots', 'err'); return; }
+        setTickSnap((s) => ({ ...s, rev: s.rev + 1 }));
+        showStatus(stopped ? `${sel} parado manualmente` : `✓ ${sel} arrancado`, stopped ? 'info' : 'ok');
+        return;
+      }
+      if (action === 'toggleAllRobots') {
+        const rs = Object.values(live.tick?.robots || {}).filter((r) => r.status !== 'FAULT');
+        if (!rs.length) return;
+        const allStopped = rs.every((r) => r.status === 'STOP');
+        const res = await api.action('stopAllRobots', { stopped: !allStopped });
+        if (!res?.ok) { showStatus(res?.error || 'Inicia sesión como gerencia para parar los robots', 'err'); return; }
+        setTickSnap((s) => ({ ...s, rev: s.rev + 1 }));
+        showStatus(!allStopped ? 'Todos los robots parados' : '✓ Todos los robots arrancados', !allStopped ? 'info' : 'ok');
+        return;
+      }
       if (action === 'speedDown' || action === 'speedUp') {
         const ids = Object.keys(live.tick?.robots || {});
-        const sel = useUI.getState().selected || ids[0];
+        const sel = (useUI.getState().selected && live.tick?.robots?.[useUI.getState().selected]) ? useUI.getState().selected : ids[0];
         const r = sel && live.tick?.robots?.[sel];
         if (!r) return;
         const delta = action === 'speedUp' ? 0.1 : -0.1;
         const next = Math.max(0.5, Math.min(1.3, Math.round((r.speed + delta) * 100) / 100));
-        await api.action('setRobot', { robotId: sel, speed: next });
+        const res = await api.action('setRobot', { robotId: sel, speed: next });
+        if (!res?.ok) { showStatus(res?.error || 'Se requiere gerencia para cambiar velocidad del robot', 'err'); return; }
+        showStatus(`${sel} velocidad al ${Math.round(next * 100)} %`, 'ok');
+        return;
+      }
+      if (action === 'editSelectZone' && payload && ZONES[payload]?.movable) {
+        useUI.getState().setEditZone(payload);
+        return;
+      }
+      if (action === 'editPrevZone' || action === 'editNextZone') {
+        const cur = useUI.getState().editZone || 'CNC';
+        const idx = Math.max(0, MOVABLE_ZONES.indexOf(cur));
+        const next = MOVABLE_ZONES[(idx + (action === 'editNextZone' ? 1 : MOVABLE_ZONES.length - 1)) % MOVABLE_ZONES.length];
+        useUI.getState().setEditZone(next);
+        return;
+      }
+      if (action === 'editMove' && payload) {
+        const [dx, dz] = payload.split(',').map(Number);
+        const { draft, zone } = ensureDraft();
+        const cur = draft[zone];
+        if (!cur) return;
+        const step = editStepRef.current;
+        const nx = Math.max(HALL.x0 + 3, Math.min(HALL.x1 - 3, Math.round((cur.x + dx * step) * 2) / 2));
+        const nz = Math.max(HALL.z0 + 3, Math.min(HALL.z1 - 3, Math.round((cur.z + dz * step) * 2) / 2));
+        useUI.getState().setDraft({ ...draft, [zone]: { ...cur, x: nx, z: nz } });
+        return;
+      }
+      if (action === 'editRotate') {
+        const { draft, zone } = ensureDraft();
+        const cur = draft[zone];
+        if (!cur) return;
+        useUI.getState().setDraft({ ...draft, [zone]: { ...cur, rot: ((cur.rot || 0) + 1) % 4 } });
+        return;
+      }
+      if (action === 'editToggleStep') {
+        const steps = [1, 2, 5];
+        const next = steps[(steps.indexOf(editStepRef.current) + 1) % steps.length];
+        setEditStep(next);
+        return;
+      }
+      if (action === 'editApply') {
+        const { edit, draft } = useUI.getState();
+        if (!edit || !draft) { showStatus('Mueve primero una zona con X/Z o girar 90°', 'info'); return; }
+        const check = buildPlant(draft);
+        if (!check.valid) { showStatus(check.errors?.[0]?.msg || 'La distribución no es válida', 'err'); return; }
+        const res = await api.action('applyLayout', { placements: draft });
+        if (!res?.ok) { showStatus(res?.error || 'Inicia sesión como gerencia para guardar la distribución', 'err'); return; }
+        useUI.getState().setEdit(false);
+        setTimeout(refreshTargets, 250);
+        showStatus('✓ Distribución aplicada · planta reorganizada', 'ok');
+        return;
+      }
+      if (action === 'editCancel') {
+        useUI.getState().setEdit(false);
+        showStatus('Edición cancelada', 'info');
+        return;
+      }
+      if (action === 'editReset') {
+        const res = await api.action('resetLayout', {});
+        if (!res?.ok) { showStatus(res?.error || 'Inicia sesión como gerencia para restaurar la distribución', 'err'); return; }
+        useUI.getState().setEdit(false);
+        setTimeout(refreshTargets, 250);
+        showStatus('✓ Distribución por defecto restaurada', 'ok');
+        return;
+      }
+      if (action === 'editGotoZone' && rigRef.current) {
+        const zone = useUI.getState().editZone || 'CNC';
+        const pose = zoneTeleportPose(zone);
+        const [rx, rz] = resolvePlayerCollisions(pose.x, pose.z, collidersRef.current, plantRef.current?.robots, live.tick?.logistics?.agvs);
+        rigRef.current.position.set(rx, 0, rz);
+        rigRef.current.rotation.y = pose.rotY;
+        baseHeightRef.current = 0;
+        jumpVel.current = 0;
+        clampToHall(rigRef.current.position);
         return;
       }
       if (action === 'gotoRobot') {
@@ -485,6 +619,7 @@ export function XRSessionBridge({ api, controls, plant }) {
         const [rx, rz] = resolvePlayerCollisions(pose.x, pose.z, collidersRef.current, plantRef.current?.robots, live.tick?.logistics?.agvs);
         rigRef.current.position.set(rx, 0, rz);
         rigRef.current.rotation.y = pose.rotY;
+        baseHeightRef.current = 0;
         jumpVel.current = 0;
         clampToHall(rigRef.current.position);
         return;
@@ -506,6 +641,7 @@ export function XRSessionBridge({ api, controls, plant }) {
         const [rx, rz] = resolvePlayerCollisions(agv.x, agv.z + 3.2, collidersRef.current, plantRef.current?.robots, list);
         rigRef.current.position.set(rx, 0, rz);
         rigRef.current.rotation.y = 0;
+        baseHeightRef.current = 0;
         jumpVel.current = 0;
         clampToHall(rigRef.current.position);
         return;
@@ -515,6 +651,7 @@ export function XRSessionBridge({ api, controls, plant }) {
         const [rx, rz] = resolvePlayerCollisions(pose.x, pose.z, collidersRef.current, plantRef.current?.robots, live.tick?.logistics?.agvs);
         rigRef.current.position.set(rx, 0, rz);
         rigRef.current.rotation.y = pose.rotY;
+        baseHeightRef.current = 0;
         jumpVel.current = 0;
         clampToHall(rigRef.current.position);
       }
@@ -535,7 +672,16 @@ export function XRSessionBridge({ api, controls, plant }) {
         }
       }
 
-      // 2. Gatillo del mando DERECHO: SALTO
+      // 2. Si apunta a CUALQUIER madera de la planta con CUALQUIER controlador: mostrar % de humedad
+      if (heldCtrlRef.current !== ctrl && woodProbeRef.current) {
+        const woodHit = woodProbeRef.current.raycastWood(raycaster);
+        if (woodHit) {
+          woodProbeRef.current.pinTarget(woodHit, ctrl.userData.inputSource);
+          return;
+        }
+      }
+
+      // 3. Gatillo del mando DERECHO (sin apuntar a botón ni madera): SALTO
       if (hand === 'right') {
         triggerJump();
         return;
@@ -632,6 +778,7 @@ export function XRSessionBridge({ api, controls, plant }) {
       rig.position.set(0, 0, 0);
       rig.rotation.set(0, 0, 0);
       jumpVel.current = 0;
+      baseHeightRef.current = 0;
       heldCtrlRef.current = null;
       heldHandRef.current = null;
       pendingPlaceInFront.current = false;
@@ -657,6 +804,7 @@ export function XRSessionBridge({ api, controls, plant }) {
 
     return () => {
       if (pressTimer.current) clearTimeout(pressTimer.current);
+      if (statusTimer.current) clearTimeout(statusTimer.current);
       gl.xr.removeEventListener('sessionstart', onSessionStart);
       gl.xr.removeEventListener('sessionend', onSessionEnd);
       controllers.forEach((ctrl) => {
@@ -707,7 +855,6 @@ export function XRSessionBridge({ api, controls, plant }) {
     TMP_RIGHT.crossVectors(TMP_FWD, UP).normalize();
 
     const moveSpeed = 6.6 * dt;
-    const turnSpeed = 1.9 * dt;
 
     for (const src of session.inputSources) {
       const gp = src.gamepad;
@@ -730,7 +877,7 @@ export function XRSessionBridge({ api, controls, plant }) {
         }
         // Botón A (derecho): salto alternativo
         if (btnA && !btnLock.current.a) {
-          if (rig.position.y <= 0.04 && jumpVel.current <= 0.1) jumpVel.current = JUMP_VELOCITY;
+          if (rig.position.y <= baseHeightRef.current + 0.04 && jumpVel.current <= 0.1) jumpVel.current = JUMP_VELOCITY;
           btnLock.current.a = true;
         } else if (!btnA) {
           btnLock.current.a = false;
@@ -743,23 +890,18 @@ export function XRSessionBridge({ api, controls, plant }) {
           btnLock.current.b = false;
         }
       } else if (src.handedness === 'left') {
-        // MANDO IZQUIERDO · Joystick Y: caminar adelante/atrás · Joystick X: girar suavemente
-        if (Math.abs(axY) > 0.14) {
-          rig.position.addScaledVector(TMP_FWD, -axY * moveSpeed);
-          clampToHall(rig.position);
+        // MANDO IZQUIERDO · Joystick Y: solo subir o bajar altura de la cámara (eje X sin función)
+        if (Math.abs(axY) > 0.18) {
+          const elevSpeed = 3.8 * dt;
+          baseHeightRef.current = Math.max(0, Math.min(HALL.h - 1.8, baseHeightRef.current - axY * elevSpeed));
+          rig.position.y = baseHeightRef.current;
+          jumpVel.current = 0;
         }
-        if (Math.abs(axX) > 0.18) {
-          const angle = -axX * turnSpeed;
-          rig.updateMatrixWorld(true);
-          camera.getWorldPosition(TMP_V1);
-          const dx = rig.position.x - TMP_V1.x;
-          const dz = rig.position.z - TMP_V1.z;
-          const c = Math.cos(angle);
-          const s = Math.sin(angle);
-          rig.position.x = TMP_V1.x + dx * c + dz * s;
-          rig.position.z = TMP_V1.z - dx * s + dz * c;
-          rig.rotation.y += angle;
-          clampToHall(rig.position);
+        // Clic en el joystick izquierdo: volver al nivel del suelo
+        if (btns[3]?.pressed) {
+          baseHeightRef.current = 0;
+          rig.position.y = 0;
+          jumpVel.current = 0;
         }
         // Botón X (izquierdo): teletransporte a la retícula del suelo
         if (btnA && !btnLock.current.x) {
@@ -767,6 +909,7 @@ export function XRSessionBridge({ api, controls, plant }) {
           if (rp) {
             rig.position.x = rp[0];
             rig.position.z = rp[2];
+            baseHeightRef.current = 0;
             rig.position.y = 0;
             jumpVel.current = 0;
             clampToHall(rig.position);
@@ -795,16 +938,17 @@ export function XRSessionBridge({ api, controls, plant }) {
       }
     }
 
-    // Física vertical de salto con gravedad y tope de techo
-    if (jumpVel.current !== 0 || rig.position.y > 0) {
+    // Física vertical de salto con gravedad respecto a la altura base y tope de techo
+    const floorY = baseHeightRef.current;
+    if (jumpVel.current !== 0 || rig.position.y > floorY) {
       rig.position.y += jumpVel.current * dt;
       jumpVel.current -= GRAVITY * dt;
       if (rig.position.y > HALL.h - 1.8) {
         rig.position.y = HALL.h - 1.8;
         if (jumpVel.current > 0) jumpVel.current = 0;
       }
-      if (rig.position.y <= 0) {
-        rig.position.y = 0;
+      if (rig.position.y <= floorY) {
+        rig.position.y = floorY;
         jumpVel.current = 0;
       }
     }
@@ -885,6 +1029,15 @@ export function XRSessionBridge({ api, controls, plant }) {
         }
       }
 
+      if (!hitSomething && woodProbeRef.current) {
+        const woodHit = woodProbeRef.current.raycastWood(raycaster);
+        if (woodHit) {
+          laser.scale.z = Math.max(0.25, woodHit.distance);
+          laser.material.color.setHex(0x38bdf8);
+          hitSomething = true;
+        }
+      }
+
       if (!hitSomething && selectTargets.current.length) {
         const hits = raycaster.intersectObjects(selectTargets.current, true);
         const target = hits.find((h) => findXrSelectId(h.object));
@@ -944,12 +1097,15 @@ export function XRSessionBridge({ api, controls, plant }) {
           hoveredAction={hoveredAction}
           pressedAction={pressedAction}
           tickSnap={tickSnap}
+          editStep={editStep}
+          statusMsg={statusMsg}
+          plant={plant}
         />
       </group>
       {/* Ventanita de instrucciones de movimiento (se activa/oculta con el botón B del mando derecho) */}
       <VRControlsHud visible={controlsHudVisible} />
       <XRQuality />
-      <WoodProbe rigRef={rigRef} />
+      <WoodProbe rigRef={rigRef} probeApiRef={woodProbeRef} />
       {/* Punto luminoso de precisión sobre la tablet al apuntar */}
       <mesh ref={cursorRef} visible={false} frustumCulled={false}>
         <sphereGeometry args={[0.006, 12, 12]} />

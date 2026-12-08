@@ -16,6 +16,7 @@ export class NavGrid {
     this.nz = Math.round((hall.z1 - hall.z0) / cell);
     this.blocked = new Uint8Array(this.nx * this.nz);
     this.lane = new Uint8Array(this.nx * this.nz);
+    this.laneDirX = new Int8Array(this.nx * this.nz); // -1 oeste, +1 este, 0 bidireccional
     this.hasLanes = false;
   }
 
@@ -34,18 +35,27 @@ export class NavGrid {
       for (let i = Math.max(0, i0); i <= Math.min(this.nx - 1, i1); i++) this.blocked[this.idx(i, k)] = 1;
   }
 
-  /** Marca un rectángulo como carril preferente AGV (coste normal; fuera del carril se penaliza). */
-  markLane(x0, z0, x1, z1) {
+  /** Marca un rectángulo como carril preferente AGV (dirX: -1 oeste, +1 este, 0 bidireccional). */
+  markLane(x0, z0, x1, z1, dirX = 0) {
     this.hasLanes = true;
     const [i0, k0] = this.cellOf(Math.min(x0, x1), Math.min(z0, z1));
     const [i1, k1] = this.cellOf(Math.max(x0, x1), Math.max(z0, z1));
-    for (let k = Math.max(0, k0); k <= Math.min(this.nz - 1, k1); k++)
-      for (let i = Math.max(0, i0); i <= Math.min(this.nx - 1, i1); i++) this.lane[this.idx(i, k)] = 1;
+    for (let k = Math.max(0, k0); k <= Math.min(this.nz - 1, k1); k++) {
+      for (let i = Math.max(0, i0); i <= Math.min(this.nx - 1, i1); i++) {
+        const id = this.idx(i, k);
+        this.lane[id] = 1;
+        this.laneDirX[id] = dirX;
+      }
+    }
   }
 
   isLane(x, z) {
     const [i, k] = this.cellOf(x, z);
     return this.inside(i, k) && !!this.lane[this.idx(i, k)];
+  }
+  dirXAt(x, z) {
+    const [i, k] = this.cellOf(x, z);
+    return this.inside(i, k) ? this.laneDirX[this.idx(i, k)] : 0;
   }
 
   /** Bordes de la nave (con margen). */
@@ -106,17 +116,35 @@ export class NavGrid {
     return !!c && !!seen[this.idx(...c)];
   }
 
-  /** Visibilidad directa entre dos puntos (sin atajar fuera de los carriles AGV marcados). */
+  /** Visibilidad directa entre dos puntos respetando estrictamente los carriles AGV y su sentido. */
   lineOfSight(ax, az, bx, bz, extra) {
-    const d = Math.hypot(bx - ax, bz - az);
+    const dx = bx - ax, dz = bz - az;
+    const d = Math.hypot(dx, dz);
+    if (d < 1e-4) return true;
     const n = Math.max(1, Math.ceil(d / (this.cell * 0.5)));
-    const stayOnLane = this.hasLanes && this.isLane(ax, az) && this.isLane(bx, bz);
+    const aLane = this.hasLanes && this.isLane(ax, az);
+    const bLane = this.hasLanes && this.isLane(bx, bz);
+    if (this.hasLanes && !aLane && !bLane && d > 4.5) return false;
+    let seenDir = 0;
     for (let s = 0; s <= n; s++) {
       const t = s / n;
-      const px = ax + (bx - ax) * t;
-      const pz = az + (bz - az) * t;
+      const distA = t * d;
+      const distB = (1 - t) * d;
+      const px = ax + dx * t;
+      const pz = az + dz * t;
       if (!this.isFree(px, pz, extra)) return false;
-      if (stayOnLane && !this.isLane(px, pz)) return false;
+      if (this.hasLanes) {
+        const onLane = this.isLane(px, pz);
+        if ((aLane && bLane && !onLane) || ((aLane || bLane) && !onLane && distA > 1.2 && distB > 1.2)) {
+          return false;
+        }
+        const lx = this.dirXAt(px, pz);
+        if (lx !== 0) {
+          if (Math.abs(dx) > 1.2 && dx * lx < 0) return false;
+          if (seenDir !== 0 && seenDir !== lx && d > 5.0) return false;
+          seenDir = lx;
+        }
+      }
     }
     return true;
   }
@@ -153,9 +181,18 @@ export class NavGrid {
         if (di && dk && (!this.isFreeCell(i + di, k, extra) || !this.isFreeCell(i, k + dk, extra))) continue;  // sin cortar esquinas
         const nid = this.idx(ni, nk);
         if (closed[nid]) continue;
-        // Penalizar fuertemente circular fuera de los carriles AGV marcados en el suelo
-        const offLanePenalty = this.hasLanes && !this.lane[nid] ? 6.5 : 1.0;
-        const ng = gScore[id] + c * offLanePenalty;
+        // Penalizar fuertemente circular fuera de los carriles AGV o en sentido contrario al pintado
+        let mult = 1.0;
+        if (this.hasLanes) {
+          if (!this.lane[nid]) {
+            mult = 18.0;
+          } else {
+            const lx = this.laneDirX[nid];
+            if (lx !== 0 && di * lx < 0) mult = 6.0;
+            else if (lx !== 0 && dk !== 0) mult = 1.15;
+          }
+        }
+        const ng = gScore[id] + c * mult;
         if (ng < gScore[nid]) { gScore[nid] = ng; came[nid] = id; heap.push(nid, ng + h(ni, nk)); }
       }
     }

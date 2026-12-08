@@ -250,7 +250,7 @@ export class Line {
 
 // ═════════════════════════════════════════════════════════════════════════════
 const PERM = {
-  setSimSpeed: ['gerente'], setRunning: ['gerente'], setSetting: ['gerente'], setRobot: ['gerente'],
+  setSimSpeed: ['gerente'], setRunning: ['gerente'], setSetting: ['gerente'], setRobot: ['gerente'], stopAllRobots: ['gerente'],
   applyLayout: ['gerente'], resetLayout: ['gerente'], createWorker: ['gerente'], updateWorker: ['gerente'], deleteWorker: ['gerente'],
   buyLogs: ['gerente', 'jefe'], addPO: ['gerente', 'jefe'], movePO: ['gerente', 'jefe'], cancelPO: ['gerente', 'jefe'],
   setRoute: ['gerente', 'jefe'], setTone: ['gerente', 'jefe'], recommend: ['gerente', 'jefe'],
@@ -434,12 +434,19 @@ export class World {
       case 'setRobot': {
         const r = T.robots[p.robotId];
         if (!r) return { ok: false, error: 'Robot desconocido' };
+        if (p.stopped !== undefined) {
+          const res = T.setStopped(r.id, !!p.stopped, user.name);
+          if (!res.ok) return res;
+        }
         if (p.speed !== undefined) r.speed = clamp(Number(p.speed), 0.5, 1.3);
         if (p.share !== undefined) r.share = clamp(Number(p.share), 0, 3);
-        this.robotsChanged(r.cellId);
-        this.log('info', `${user.name}: ${r.id} velocidad ${Math.round(r.speed * 100)} % · reparto ${r.share.toFixed(1)}`);
+        if (p.speed !== undefined || p.share !== undefined) {
+          this.robotsChanged(r.cellId);
+          this.log('info', `${user.name}: ${r.id} velocidad ${Math.round(r.speed * 100)} % · reparto ${r.share.toFixed(1)}`);
+        }
         return { ok: true };
       }
+      case 'stopAllRobots': return T.setAllStopped(!!p.stopped, user.name);
       case 'applyLayout': return this.applyLayout(p.placements);
       case 'resetLayout': return this.applyLayout(DEFAULT_PLACEMENTS);
       case 'createWorker': return S.createWorker(p);

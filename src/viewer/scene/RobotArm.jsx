@@ -127,7 +127,7 @@ export function robotCycle(def, out) {
   if (!tk) return null;
   const r = tk.robots[def.id];
   if (!r) return null;
-  if (r.status === 'MAINT') { out.q = PARK; return r; }
+  if (r.status === 'MAINT' || r.status === 'STOP') { out.q = PARK; return r; }
   if (r.status === 'FAULT') { out.q = null; return r; }
   const info = tk.line.work?.[def.cellId];
   if (!info || info.kind !== 'CELL' || info.done) { out.q = 'home'; return r; }
@@ -272,7 +272,7 @@ export function RobotCabinet({ def, at }) {
   useFrame(({ clock }) => {
     const r = live.tick?.robots?.[def.id];
     if (!led.current || !r) return;
-    const c = r.status === 'FAULT' ? '#ff3030' : r.status === 'MAINT' ? '#2f8cff' : '#29d36a';
+    const c = r.status === 'FAULT' ? '#ff3030' : r.status === 'MAINT' ? '#2f8cff' : r.status === 'STOP' ? '#f59e0b' : '#29d36a';
     led.current.color.set(c);
     led.current.emissive.set(c);
     led.current.emissiveIntensity = r.status === 'FAULT' && Math.sin(clock.elapsedTime * 8) < 0 ? 0.2 : 1.8;

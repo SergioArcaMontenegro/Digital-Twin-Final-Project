@@ -4,7 +4,7 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
-import { LAYERS_PER_STACK, SPECIES_IDS } from '../../../shared/config.js';
+import { LAYERS_PER_STACK, BOARDS_PER_LAYER, SPECIES_IDS } from '../../../shared/config.js';
 import { ZONES } from '../../../shared/zones.js';
 import { live } from '../../net/client.js';
 import { tickAlpha, lerp, lerpAngle } from '../clock.js';
@@ -78,7 +78,7 @@ export function Forklift({ index, id }) {
     beacon.current.material.emissiveIntensity = moving ? (Math.sin(clock.elapsedTime * 10) > 0 ? 3.2 : 0.3) : 0.5;
     spot.current.visible = moving || a.state === 'WAIT';
     stackG.current.visible = a.load?.kind === 'stack';
-    if (a.load?.kind === 'stack') stack.set(Math.ceil(a.load.boards / 6), a.load.species, true);
+    if (a.load?.kind === 'stack') stack.set(Math.min(LAYERS_PER_STACK, Math.max(1, Math.ceil(a.load.boards / BOARDS_PER_LAYER))), a.load.species, true);
     if (tag.current) tag.current.querySelector('span').textContent = a.wait || a.mission;
   });
   return (
@@ -180,7 +180,7 @@ export function DryStoreZone() {
       grp.visible = !!s;
       if (!s) return;
       grp.userData.b.material = sMat(s.species, 'dry');
-      grp.userData.b.scale.y = 0.13 * Math.max(1, Math.round(s.boards / 6));
+      grp.userData.b.scale.y = 0.13 * Math.min(LAYERS_PER_STACK, Math.max(1, Math.round(s.boards / BOARDS_PER_LAYER)));
       grp.userData.b.position.y = 0.45 + grp.userData.b.scale.y / 2;
       grp.userData.tag.material.color.set(qColor(s.q));
     });

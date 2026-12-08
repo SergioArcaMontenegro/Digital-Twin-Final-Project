@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { connect, useNet } from '../net/client.js';
 import {
   PRODUCTS, PRODUCT_IDS, SPECIES, SPECIES_IDS, TONES, ROLES, SHIFTS, POSTS, COSTS, SIM_SPEEDS, LINE_STATIONS,
-  fmtEur, fmtClock, fmtDur, unitPrice, BOARDS_PER_LOG,
+  fmtEur, fmtClock, fmtDur, unitPrice, BOARDS_PER_LOG, BOARDS_PER_LAYER,
 } from '../../shared/config.js';
 import { ZONES, ZONE_IDS } from '../../shared/zones.js';
 import { CATEGORIES } from '../../shared/sim/economy.js';
@@ -381,7 +381,7 @@ function Compras({ st, act }) {
       </section>
       <section className="card">
         <h2>Madera en proceso</h2>
-        <div className="kv"><span>Pila verde (aserradero)</span><b>{st.greenPad.layers ? `${st.greenPad.layers * BOARDS_PER_LOG} tablas de ${SPECIES[st.greenPad.species]?.name.toLowerCase()}` : 'vacía'}</b></div>
+        <div className="kv"><span>Pila verde (aserradero)</span><b>{st.greenPad.layers ? `${st.greenPad.layers * BOARDS_PER_LAYER} tablas de ${SPECIES[st.greenPad.species]?.name.toLowerCase()}` : 'vacía'}</b></div>
         {st.kiln.map((k, i) => <div key={i} className="kv"><span>Secadero · {SPECIES[k.species].name}</span><b className={k.left ? 'warn' : 'ok'}>{k.boards} tablas · {k.left ? `seca en ${fmtDur(k.left)}` : 'seca'}</b></div>)}
         <div className="kv"><span>Pila seca (cepilladora)</span><b>{st.dryPad.boards} tablas de {SPECIES[st.dryPad.species]?.name.toLowerCase()}</b></div>
       </section>
@@ -524,7 +524,8 @@ function Robots({ st, act }) {
           {Object.values(st.robots).filter((r) => r.cellId === c).map((r) => (
             <div key={r.id} className="robot">
               <div className="row"><b>{r.id}</b>
-                <Chip tone={r.status === 'FAULT' ? 'err' : r.status === 'MAINT' ? 'info' : r.temp > T_ALARM - 10 ? 'warn' : 'ok'}>{r.status === 'FAULT' ? 'avería' : r.status === 'MAINT' ? 'mantenimiento' : 'en marcha'}</Chip>
+                <Chip tone={r.status === 'FAULT' ? 'err' : r.status === 'MAINT' ? 'info' : r.status === 'STOP' ? 'warn' : r.temp > T_ALARM - 10 ? 'warn' : 'ok'}>{r.status === 'FAULT' ? 'avería' : r.status === 'MAINT' ? 'mantenimiento' : r.status === 'STOP' ? 'parado' : 'en marcha'}</Chip>
+                <button className="btn small" disabled={r.status === 'FAULT'} onClick={() => act('setRobot', { robotId: r.id, stopped: r.status !== 'STOP' })}>{r.status === 'STOP' ? 'Arrancar' : 'Parar'}</button>
                 <span className="spacer" /><span className="muted small">{r.temp.toFixed(0)} °C · RUL {r.rul > 9999 ? '>9999' : r.rul} h · ciclo {Math.round(r.duty * 100)} %</span>
               </div>
               <div className="kv"><span>Desgaste</span><span className="grow"><Bar v={r.wear} tone={r.wear > 0.85 ? 'err' : r.wear > 0.6 ? 'warn' : ''} /></span><b>{Math.round(r.wear * 100)} %</b></div>

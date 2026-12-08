@@ -123,6 +123,7 @@ export function LineTrays({ conveyor }) {
         }
         const prod = buildProduct(tray.product);
         prod.position.y = PIECE_Y;
+        prod.userData.woodProbe = { kind: 'tray', uid: tray.uid };
         group.add(prod);
         root.current.add(group);
         e = { group, prod, product: tray.product };

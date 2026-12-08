@@ -154,11 +154,15 @@ function drawZoneScreen(ctx, zoneId, tk, sceneState) {
     const robots = Object.values(tk.robots || {}).filter((r) => r.cellId === zoneId);
     const hasFault = robots.some((r) => r.status === 'FAULT');
     const hasMaint = robots.some((r) => r.status === 'MAINT');
+    const allStopped = robots.length > 0 && robots.every((r) => r.status === 'STOP');
     const active = work && work.kind && !work.done;
 
     if (hasFault) {
       statusText = 'AVERÍA';
       statusColor = '#ef4444';
+    } else if (allStopped) {
+      statusText = 'PARADA';
+      statusColor = '#f59e0b';
     } else if (hasMaint) {
       statusText = 'MANTENIMIENTO';
       statusColor = '#38bdf8';
@@ -205,7 +209,7 @@ function drawZoneScreen(ctx, zoneId, tk, sceneState) {
       const cw = Math.floor((W - 64 - (robots.length - 1) * gap) / robots.length);
       robots.forEach((r, idx) => {
         const rx = 32 + idx * (cw + gap);
-        const rc = r.status === 'FAULT' ? '#ef4444' : r.status === 'MAINT' ? '#38bdf8' : r.temp >= T_ALARM - 10 ? '#f59e0b' : '#22c55e';
+        const rc = r.status === 'FAULT' ? '#ef4444' : r.status === 'MAINT' ? '#38bdf8' : r.status === 'STOP' ? '#f59e0b' : r.temp >= T_ALARM - 10 ? '#f59e0b' : '#22c55e';
         ctx.fillStyle = '#15202e';
         rr(ctx, rx, 256, cw, 240, 14);
         ctx.fill();
@@ -225,7 +229,7 @@ function drawZoneScreen(ctx, zoneId, tk, sceneState) {
         ctx.fillStyle = rc;
         ctx.font = '700 21px "Segoe UI", system-ui, sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText(r.status === 'FAULT' ? 'AVERÍA' : r.status === 'MAINT' ? 'MANT.' : 'OK', rx + cw - 20, 277);
+        ctx.fillText(r.status === 'FAULT' ? 'AVERÍA' : r.status === 'MAINT' ? 'MANT.' : r.status === 'STOP' ? 'PARADO' : 'OK', rx + cw - 20, 277);
         ctx.textAlign = 'left';
 
         const rows = [

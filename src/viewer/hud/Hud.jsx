@@ -298,7 +298,7 @@ function RobotDetail({ id, api, toast }) {
   const r = live.tick?.robots?.[id];
   if (!r) return null;
   const isAdmin = user?.role === 'gerente';
-  const st = { RUN: ['ok', 'En marcha'], MAINT: ['info', 'Mantenimiento'], FAULT: ['err', 'Avería'] }[r.status];
+  const st = { RUN: ['ok', 'En marcha'], MAINT: ['info', 'Mantenimiento'], STOP: ['warn', 'Parado'], FAULT: ['err', 'Avería'] }[r.status] || ['', r.status];
   const set = async (p) => { const res = await api.action('setRobot', { robotId: id, ...p }); if (!res.ok) toast(res.error); };
   return (
     <section>
@@ -316,12 +316,21 @@ function RobotDetail({ id, api, toast }) {
       </div>
       {isAdmin ? (
         <div className="ctl">
+          <div className="row">
+            <button
+              className={`btn small ${r.status === 'STOP' ? 'primary' : ''}`}
+              disabled={r.status === 'FAULT'}
+              onClick={() => set({ stopped: r.status !== 'STOP' })}
+            >
+              {r.status === 'STOP' ? 'Arrancar robot' : 'Parar robot'}
+            </button>
+          </div>
           <label className="small">Velocidad del robot · {Math.round(r.speed * 100)} %
             <input type="range" min="50" max="130" step="5" value={Math.round(r.speed * 100)} onChange={(e) => set({ speed: +e.target.value / 100 })} />
           </label>
           <p className="muted small">Más velocidad aumenta producción, calor y desgaste (× v²).</p>
         </div>
-      ) : <p className="muted small">Inicia sesión como gerencia para ajustar la velocidad.</p>}
+      ) : <p className="muted small">Inicia sesión como gerencia para parar el robot o ajustar su velocidad.</p>}
     </section>
   );
 }

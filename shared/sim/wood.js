@@ -1,7 +1,7 @@
 // Wood as a perishable material: lots with origin, moisture and quality, remaining life,
 // FEFO decisions, yard sprinklers, biomass loop, crisis scenarios and product passports.
 import {
-  SPECIES, SPECIES_IDS, WOOD, MC_TARGET, Q_EXPIRED, BOARD_M3, BOARDS_PER_LOG, PRODUCTS, COSTS, gradeOf,
+  SPECIES, SPECIES_IDS, WOOD, MC_TARGET, Q_EXPIRED, BOARD_M3, BOARDS_PER_LOG, BOARDS_PER_LAYER, PRODUCTS, COSTS, gradeOf,
   unitPrice, fmtEur, fmtClock,
 } from '../config.js';
 import { Climate } from '../climate.js';
@@ -430,7 +430,7 @@ export class Wood {
     const day = Math.floor(w.t / 86400) + 1;
     return {
       climate: air, lots, fefo: !!w.settings.fefo, sprinklers: this.sprinklers,
-      greenPad: L.greenPad.layers ? { species: L.greenPad.species, boards: L.greenPad.layers * BOARDS_PER_LOG, q: +(L.greenPad.q ?? 1).toFixed(3) } : null,
+      greenPad: L.greenPad.layers ? { species: L.greenPad.species, boards: L.greenPad.layers * BOARDS_PER_LAYER, q: +(L.greenPad.q ?? 1).toFixed(3) } : null,
       kilnStacks: L.kiln.stacks.map((s) => (s.left > 0 ? { id: s.id, species: s.species, boards: s.boards, where: 'secando', left: Math.round(s.left), q: +(s.q ?? 1).toFixed(3), mc: +(s.mc ?? 60).toFixed(1) } : stack(s, 'salida del secadero', air.emcCov))),
       sec: L.sec.map((s) => (s ? stack(s, 'almacén de secos', air.emcSec) : null)),
       dryPad: { species: L.dryPad.species, boards: L.dryPad.boards, q: L.dryPad.parts?.length ? +(L.dryPad.parts.reduce((a, p) => a + p.q * p.boards, 0) / Math.max(1, L.dryPad.parts.reduce((a, p) => a + p.boards, 0))).toFixed(3) : null },

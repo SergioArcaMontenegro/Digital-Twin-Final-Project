@@ -229,11 +229,11 @@ function LightTower({ cellId, at }) {
   useFrame(({ clock }) => {
     const tk = live.tick; if (!tk) return;
     const rs = Object.values(tk.robots).filter((r) => r.cellId === cellId);
-    const fault = rs.some((r) => r.status === 'FAULT'), maint = rs.some((r) => r.status === 'MAINT');
+    const fault = rs.some((r) => r.status === 'FAULT'), maint = rs.some((r) => r.status === 'MAINT'), stopped = rs.some((r) => r.status === 'STOP');
     const w = tk.line.work?.[cellId];
     const run = w && w.kind && !w.done;
     const blink = Math.sin(clock.elapsedTime * 7) > 0;
-    const on = [fault && blink, !fault && !run, run && !fault, maint];
+    const on = [fault && blink, !fault && (!run || stopped), run && !fault && !stopped, maint];
     lamps.current.forEach((m, i) => { if (m) m.emissiveIntensity = on[i] ? 2.4 : 0.06; });
   });
   const colors = ['#ff3030', '#ffb020', '#29d36a', '#2f8cff'];
@@ -352,7 +352,7 @@ function VideoWall() {
     });
     Object.values(tk.robots).forEach((r, i) => {
       const x = 40 + (i % 5) * 244, y = 298 + Math.floor(i / 5) * 114;
-      const c = r.status === 'FAULT' ? '#ef4444' : r.status === 'MAINT' ? '#38bdf8' : r.temp > 85 ? '#f59e0b' : '#22c55e';
+      const c = r.status === 'FAULT' ? '#ef4444' : r.status === 'MAINT' ? '#38bdf8' : r.status === 'STOP' ? '#f59e0b' : r.temp > 85 ? '#f59e0b' : '#22c55e';
       ctx.fillStyle = '#131c26';
       ctx.beginPath(); ctx.roundRect(x, y, 228, 96, 12); ctx.fill();
       ctx.strokeStyle = 'rgba(255,255,255,0.07)'; ctx.lineWidth = 1.5; ctx.stroke();

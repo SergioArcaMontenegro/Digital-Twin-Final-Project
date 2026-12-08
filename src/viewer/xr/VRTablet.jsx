@@ -8,9 +8,11 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { fmtClock, fmtEur, LINE_STATIONS, SHIFTS, SIM_SPEEDS } from '../../../shared/config.js';
 import { T_ALARM } from '../../../shared/sim/twin.js';
-import { ZONES } from '../../../shared/zones.js';
+import { DEFAULT_PLACEMENTS, ZONES } from '../../../shared/zones.js';
 import { live, useNet } from '../../net/client.js';
 import { useUI } from '../ui.js';
+
+export const MOVABLE_ZONES = ['CNC', 'LIJ', 'ENS', 'BAR', 'CEP', 'PAL', 'ASE', 'KILN', 'SEC', 'ALM', 'AGVB', 'CTRL', 'MANT'];
 
 // Dimensiones físicas ergonómicas en metros (amplia y nítida en Meta Quest 3)
 export const TABLET_W = 0.56;
@@ -224,9 +226,16 @@ export function VRTablet({
   hoveredAction,
   pressedAction,
   tickSnap,
+  editStep = 2,
+  statusMsg = null,
+  plant = null,
 }) {
   const selected = useUI((s) => s.selected);
+  const edit = useUI((s) => s.edit);
+  const draft = useUI((s) => s.draft);
+  const editZone = useUI((s) => s.editZone) || 'CNC';
   const autoMode = useNet((s) => s.state?.settings?.autoMode ?? false);
+  const placements = useNet((s) => s.scene?.placements);
   const canvas = useMemo(() => {
     const c = document.createElement('canvas');
     c.width = CANVAS_W;
@@ -249,7 +258,7 @@ export function VRTablet({
 
   useEffect(() => {
     lastDraw.current = -1;
-  }, [tab, selected, heldHand, autoMode, visible]);
+  }, [tab, selected, heldHand, autoMode, visible, edit, draft, editZone, editStep, statusMsg, plant]);
 
   useFrame(({ clock }) => {
     if (!visible) return;
@@ -312,10 +321,11 @@ export function VRTablet({
       const movingAgvs = agvs.filter((a) => a.state === 'MOVING' || a.state === 'ACTION').length;
       const robots = Object.values(tk?.robots || {});
       const faults = robots.filter((r) => r.status === 'FAULT').length;
+      const stoppedN = robots.filter((r) => r.status === 'STOP').length;
 
-      drawCard(ctx, 40, 296, 472, 152, 'Simulación', running ? 'EN MARCHA' : 'PAUSADA', running ? '#22c55e' : '#f59e0b', running ? '#22c55e' : '#f59e0b', `Velocidad ×${speed} · ${isAuto ? 'Auto ON' : 'Manual'}`);
+      drawCard(ctx, 40, 296, 472, 152, 'Fábrica / Sim', running ? 'EN MARCHA' : 'PAUSADA', running ? '#22c55e' : '#f59e0b', running ? '#22c55e' : '#f59e0b', `Velocidad ×${speed} · ${isAuto ? 'Auto ON' : 'Manual'}`);
       drawCard(ctx, 538, 296, 472, 152, 'Caja / Ventas', fmtEur(hud.cash || 0), (hud.cash || 0) >= 0 ? '#22c55e' : '#ef4444', '#22c55e', `Turno: ${hud.shiftUnits ?? 0} uds · ${hud.openOrders ?? 0} ped.`);
-      drawCard(ctx, 1036, 296, 472, 152, 'Salud Robots', faults > 0 ? `${faults} AVERÍA(S)` : `${robots.length} NOMINAL`, faults > 0 ? '#ef4444' : '#22c55e', faults > 0 ? '#ef4444' : '#38bdf8', `Paradas no prog.: ${unplanned}`);
+      drawCard(ctx, 1036, 296, 472, 152, 'Salud Robots', faults > 0 ? `${faults} AVERÍA(S)` : stoppedN > 0 ? `${stoppedN} PARADO(S)` : `${robots.length} NOMINAL`, faults > 0 ? '#ef4444' : stoppedN > 0 ? '#f59e0b' : '#22c55e', faults > 0 ? '#ef4444' : stoppedN > 0 ? '#f59e0b' : '#38bdf8', `Paradas no prog.: ${unplanned}`);
       drawCard(ctx, 1534, 296, 474, 152, 'Flota AGV', `${movingAgvs} / ${agvs.length} ACTIVOS`, '#38bdf8', '#f59e0b', blocked ? `Línea: ${String(blocked).slice(0, 24)}` : 'Línea operativa sin bloqueos');
 
       // Barra visual de estado de las 6 estaciones de la línea
@@ -345,8 +355,9 @@ export function VRTablet({
         const cellR = robots.filter((r) => r.cellId === sid);
         const isFault = cellR.some((r) => r.status === 'FAULT');
         const isMaint = cellR.some((r) => r.status === 'MAINT');
+        const allStop = cellR.length > 0 && cellR.every((r) => r.status === 'STOP');
         const active = w && w.kind && !w.done;
-        const col = isFault ? '#ef4444' : isMaint ? '#38bdf8' : active ? '#22c55e' : '#f59e0b';
+        const col = isFault ? '#ef4444' : allStop ? '#f59e0b' : isMaint ? '#38bdf8' : active ? '#22c55e' : '#f59e0b';
         const pct = active && w.cycle > 0 ? Math.min(1, Math.max(0, (tk.t - w.start) / w.cycle)) : 0;
 
         ctx.fillStyle = '#162436';
@@ -363,24 +374,25 @@ export function VRTablet({
         ctx.textAlign = 'right';
         ctx.fillStyle = col;
         ctx.font = '700 21px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(isFault ? 'AVERÍA' : isMaint ? 'MANT' : active ? `${Math.round(pct * 100)}%` : 'ESPERA', sx + stW - 16, sy + 18);
+        ctx.fillText(isFault ? 'AVERÍA' : allStop ? 'PARADA' : isMaint ? 'MANT' : active ? `${Math.round(pct * 100)}%` : 'ESPERA', sx + stW - 16, sy + 18);
         drawMeter(ctx, sx + 22, sy + 64, stW - 38, 12, active ? pct : 0, col);
       });
 
-      // Banner de permisos / guía
-      ctx.fillStyle = '#101b29';
+      // Banner de permisos / estado de última acción
+      ctx.fillStyle = statusMsg?.tone === 'err' ? '#2c1519' : statusMsg?.tone === 'ok' ? '#10281e' : '#101b29';
       rr(ctx, 40, 680, CANVAS_W - 80, 74, 16);
       ctx.fill();
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = user?.role === 'gerente' ? '#4ade80' : '#fbbf24';
+      ctx.fillStyle = statusMsg?.tone === 'err' ? '#f87171' : statusMsg?.tone === 'ok' ? '#4ade80' : (user?.role === 'gerente' ? '#4ade80' : '#fbbf24');
       ctx.font = '700 25px "Segoe UI", system-ui, sans-serif';
       ctx.fillText(
-        user?.role === 'gerente'
-          ? 'Modo Gerencia activo: controla simulación, velocidad y robots desde esta tablet.'
-          : 'Apunta a cualquier robot o AGV con el gatillo izquierdo para inspeccionarlo en detalle.',
+        statusMsg?.text || (user?.role === 'gerente'
+          ? 'Modo Gerencia activo: para la fábrica o los robots, ajusta velocidad o edita zonas en la pestaña Editar.'
+          : 'Inicia sesión como gerencia en el navegador para parar robots/fábrica o mover zonas.'),
         68,
         718,
+        CANVAS_W - 136,
       );
     } else if (tab === 'robots') {
       const robotIds = Object.keys(tk?.robots || {});
@@ -394,7 +406,7 @@ export function VRTablet({
           const r = tk.robots[rid];
           const rx = 40 + idx * (bw + 14);
           const isCur = rid === curId;
-          const rc = r.status === 'FAULT' ? '#ef4444' : r.status === 'MAINT' ? '#38bdf8' : r.temp >= T_ALARM - 10 ? '#f59e0b' : '#22c55e';
+          const rc = r.status === 'FAULT' ? '#ef4444' : r.status === 'MAINT' ? '#38bdf8' : r.status === 'STOP' ? '#f59e0b' : r.temp >= T_ALARM - 10 ? '#f59e0b' : '#22c55e';
           ctx.fillStyle = isCur ? '#1e3a5f' : '#111c2b';
           rr(ctx, rx, 294, bw, 76, 12);
           ctx.fill();
@@ -412,14 +424,14 @@ export function VRTablet({
           ctx.fillText(rid, rx + 40, 324);
           ctx.fillStyle = '#94a3b8';
           ctx.font = '600 18px "Segoe UI", system-ui, sans-serif';
-          ctx.fillText(`${Math.round(r.temp)}°C`, rx + 40, 350);
+          ctx.fillText(r.status === 'STOP' ? 'PARADO' : `${Math.round(r.temp)}°C`, rx + 40, 350);
         });
       }
 
       if (robot) {
-        const stCol = robot.status === 'FAULT' ? '#ef4444' : robot.status === 'MAINT' ? '#38bdf8' : '#22c55e';
-        const stLabel = robot.status === 'FAULT' ? 'AVERÍA' : robot.status === 'MAINT' ? 'MANTENIMIENTO' : 'EN MARCHA';
-        drawCard(ctx, 40, 392, 640, 152, `Robot ${curId} · ${ZONES[robot.cellId]?.short || robot.cellId}`, stLabel, stCol, stCol, robot.reason || `Ciclos acumulados: ${robot.cycles}`);
+        const stCol = robot.status === 'FAULT' ? '#ef4444' : robot.status === 'MAINT' ? '#38bdf8' : robot.status === 'STOP' ? '#f59e0b' : '#22c55e';
+        const stLabel = robot.status === 'FAULT' ? 'AVERÍA' : robot.status === 'MAINT' ? 'MANTENIMIENTO' : robot.status === 'STOP' ? 'PARADO' : 'EN MARCHA';
+        drawCard(ctx, 40, 392, 640, 152, `Robot ${curId} · ${ZONES[robot.cellId]?.short || robot.cellId}`, stLabel, stCol, stCol, statusMsg?.text || robot.reason || `Ciclos acumulados: ${robot.cycles}`);
         drawCard(ctx, 704, 392, 640, 152, 'Velocidad / Corriente', `${Math.round(robot.speed * 100)} %  ·  ${robot.current.toFixed(1)} A`, '#38bdf8', '#38bdf8', null, { pct: robot.speed / 1.3, color: '#38bdf8' });
         drawCard(ctx, 1368, 392, 640, 152, 'Vida útil restante (RUL)', robot.rul > 9999 ? '>9999 h' : `${robot.rul} h`, robot.rul < 24 ? '#f59e0b' : '#22c55e', '#22c55e', `Celda: ${ZONES[robot.cellId]?.name || robot.cellId}`);
 
@@ -430,6 +442,77 @@ export function VRTablet({
       } else {
         drawCard(ctx, 40, 392, CANVAS_W - 80, 180, 'Sin datos', 'Esperando telemetría de robots…', '#94a3b8');
       }
+    } else if (tab === 'editar') {
+      const uiState = useUI.getState();
+      const curZone = uiState.editZone && ZONES[uiState.editZone]?.movable ? uiState.editZone : 'CNC';
+      const basePl = useNet.getState().scene?.placements || DEFAULT_PLACEMENTS;
+      const activePl = uiState.edit && uiState.draft ? uiState.draft : basePl;
+      const pos = activePl[curZone] || DEFAULT_PLACEMENTS[curZone];
+      const def = ZONES[curZone];
+      const isValid = plant ? plant.valid : true;
+      const errTxt = plant?.errors?.[0]?.msg || '';
+
+      // Franja con todas las zonas movibles (celdas de robots destacadas primero)
+      const bw = Math.floor((CANVAS_W - 80 - (MOVABLE_ZONES.length - 1) * 10) / MOVABLE_ZONES.length);
+      MOVABLE_ZONES.forEach((zid, idx) => {
+        const zx = 40 + idx * (bw + 10);
+        const isSel = zid === curZone;
+        const isRobotCell = !!ZONES[zid]?.cell;
+        const changed = uiState.edit && uiState.draft && (
+          uiState.draft[zid]?.x !== basePl[zid]?.x ||
+          uiState.draft[zid]?.z !== basePl[zid]?.z ||
+          uiState.draft[zid]?.rot !== basePl[zid]?.rot
+        );
+        ctx.fillStyle = isSel ? '#1e3a5f' : '#111c2b';
+        rr(ctx, zx, 290, bw, 68, 12);
+        ctx.fill();
+        ctx.strokeStyle = isSel ? '#38bdf8' : changed ? '#f59e0b' : isRobotCell ? 'rgba(56,189,248,0.35)' : 'rgba(148,163,184,0.18)';
+        ctx.lineWidth = isSel ? 3.5 : 1.8;
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isSel ? '#f8fafc' : isRobotCell ? '#bae6fd' : '#cbd5e1';
+        ctx.font = '800 22px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(zid, zx + bw / 2, 316);
+        ctx.fillStyle = changed ? '#fbbf24' : '#64748b';
+        ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(isRobotCell ? 'ROBOT' : 'ZONA', zx + bw / 2, 342);
+      });
+
+      drawCard(
+        ctx, 40, 380, 976, 174,
+        `Sección seleccionada · ${def?.cell ? 'Celda robótica' : 'Zona de planta'}`,
+        `${curZone} · ${def?.short || ''}`,
+        '#38bdf8',
+        def?.color || '#38bdf8',
+        `Posición X: ${pos?.x ?? 0} m  ·  Z: ${pos?.z ?? 0} m  ·  Giro: ${((pos?.rot ?? 0) % 4) * 90}°  ·  Paso: ${editStep} m`,
+      );
+      drawCard(
+        ctx, 1040, 380, 968, 174,
+        uiState.edit ? 'Vista previa en vivo (sin guardar)' : 'Distribución actual',
+        isValid ? 'DISTRIBUCIÓN VÁLIDA' : 'POSICIÓN NO VÁLIDA',
+        isValid ? '#22c55e' : '#ef4444',
+        isValid ? '#22c55e' : '#ef4444',
+        isValid
+          ? `Cinta: ${plant?.conveyor?.length?.toFixed(1) || '—'} m · Pulsa Aplicar para reorganizar la planta`
+          : (errTxt || 'Revisa solapamientos o límites de la nave'),
+      );
+
+      // Banner de estado / instrucciones
+      ctx.fillStyle = statusMsg?.tone === 'err' ? '#2c1519' : statusMsg?.tone === 'ok' ? '#10281e' : '#101b29';
+      rr(ctx, 40, 574, CANVAS_W - 80, 68, 14);
+      ctx.fill();
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = statusMsg?.tone === 'err' ? '#f87171' : statusMsg?.tone === 'ok' ? '#4ade80' : '#cbd5e1';
+      ctx.font = '700 24px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(
+        statusMsg?.text || 'Mueve cualquier celda de robots o zona con X/Z, gírala 90° y pulsa «✓ Aplicar» para guardar en el servidor.',
+        66,
+        608,
+        CANVAS_W - 132,
+      );
     } else if (tab === 'flota') {
       const agvs = tk?.logistics?.agvs || [];
       const curAgv = agvs.find((a) => a.id === selected) || agvs[0];
@@ -487,10 +570,10 @@ export function VRTablet({
     } else if (tab === 'ayuda') {
       const guides = [
         ['MANDO DERECHO · JOYSTICK', 'Caminar adelante, atrás y desplazarte lateralmente (izq. / der.)'],
-        ['MANDO DERECHO · GATILLO', 'Saltar · (si apuntas a un botón de la tablet, lo pulsa)'],
+        ['MANDO DERECHO · GATILLO', 'Saltar · (si apuntas a madera muestra su % humedad; en tablet pulsa botones)'],
         ['BOTÓN AGARRAR (GRIP)', 'Agarrar y mover la Tablet VR con cualquier mano; al soltar queda flotando'],
-        ['MANDO IZQUIERDO · JOYSTICK', 'Girar suavemente (izq. / der.) y caminar (adelante / atrás)'],
-        ['MANDO IZQUIERDO · GATILLO', 'Seleccionar robots, AGVs o carretilla en 3D y abrir su telemetría'],
+        ['MANDO IZQUIERDO · JOYSTICK', 'Solo subir o bajar la altura de la cámara (clic en stick vuelve al suelo)'],
+        ['MANDO IZQUIERDO · GATILLO', 'Apuntar a cualquier madera → ver % humedad · Robots/AGVs → ver telemetría'],
         ['BOTÓN B (DER) / Y (IZQ)', 'Botón B: Menú de instrucciones · Botón Y: Mostrar u ocultar Tablet VR · Botón X: Teletransporte'],
       ];
       guides.forEach(([title, desc], i) => {
@@ -518,34 +601,71 @@ export function VRTablet({
   const running = tickSnap?.running ?? live.tick?.running ?? true;
   const curSpeed = tickSnap?.speed ?? live.tick?.speed ?? 1;
   const speedIdx = Math.max(0, SIM_SPEEDS.indexOf(curSpeed));
+  const allRobots = Object.values(live.tick?.robots || {});
+  const nonFaultRobots = allRobots.filter((r) => r.status !== 'FAULT');
+  const allRobotsStopped = nonFaultRobots.length > 0 && nonFaultRobots.every((r) => r.status === 'STOP');
+  const curRobotId = (selected && live.tick?.robots?.[selected]) ? selected : Object.keys(live.tick?.robots || {})[0];
+  const curRobot = curRobotId ? live.tick?.robots?.[curRobotId] : null;
+  const curRobotStopped = curRobot?.status === 'STOP';
+  const basePl = placements || DEFAULT_PLACEMENTS;
+  const hasDraftChanges = !!(edit && draft && MOVABLE_ZONES.some((id) =>
+    draft[id]?.x !== basePl[id]?.x || draft[id]?.z !== basePl[id]?.z || draft[id]?.rot !== basePl[id]?.rot
+  ));
+  const draftValid = plant ? plant.valid : true;
 
   const tabButtons = [
-    { x: 0.02, y: 0.102, w: 0.184, h: 0.088, label: 'Planta', action: 'tab', payload: 'planta', active: tab === 'planta' },
-    { x: 0.214, y: 0.102, w: 0.184, h: 0.088, label: 'Robots', action: 'tab', payload: 'robots', active: tab === 'robots' },
-    { x: 0.408, y: 0.102, w: 0.184, h: 0.088, label: 'Flota AGV', action: 'tab', payload: 'flota', active: tab === 'flota' },
-    { x: 0.602, y: 0.102, w: 0.184, h: 0.088, label: 'Zonas', action: 'tab', payload: 'zonas', active: tab === 'zonas' },
-    { x: 0.796, y: 0.102, w: 0.184, h: 0.088, label: 'Controles', action: 'tab', payload: 'ayuda', active: tab === 'ayuda' },
+    { x: 0.02, y: 0.102, w: 0.153, h: 0.088, label: 'Planta', action: 'tab', payload: 'planta', active: tab === 'planta' },
+    { x: 0.181, y: 0.102, w: 0.153, h: 0.088, label: 'Robots', action: 'tab', payload: 'robots', active: tab === 'robots' },
+    { x: 0.342, y: 0.102, w: 0.153, h: 0.088, label: 'Editar', action: 'tab', payload: 'editar', active: tab === 'editar' },
+    { x: 0.503, y: 0.102, w: 0.153, h: 0.088, label: 'Flota', action: 'tab', payload: 'flota', active: tab === 'flota' },
+    { x: 0.664, y: 0.102, w: 0.153, h: 0.088, label: 'Zonas', action: 'tab', payload: 'zonas', active: tab === 'zonas' },
+    { x: 0.825, y: 0.102, w: 0.155, h: 0.088, label: 'Ayuda', action: 'tab', payload: 'ayuda', active: tab === 'ayuda' },
   ];
 
   let bodyButtons = [];
   if (tab === 'planta') {
     bodyButtons = [
-      { x: 0.02, y: 0.605, w: 0.305, h: 0.155, label: running ? 'Pausar Sim' : 'Reanudar', action: 'togglePause', bg: running ? '#0369a1' : '#15803d', border: '#38bdf8' },
-      { x: 0.347, y: 0.605, w: 0.305, h: 0.155, label: autoMode ? 'Auto: ON' : 'Auto: OFF', action: 'toggleAuto', bg: autoMode ? '#15803d' : '#1e293b', border: autoMode ? '#4ade80' : '#475569' },
-      { x: 0.675, y: 0.605, w: 0.145, h: 0.155, label: 'Vel −', action: 'simSpeedDown', bg: speedIdx > 0 ? '#1e3a5f' : '#1e293b' },
-      { x: 0.835, y: 0.605, w: 0.145, h: 0.155, label: 'Vel +', action: 'simSpeedUp', bg: speedIdx < SIM_SPEEDS.length - 1 ? '#1e3a5f' : '#1e293b' },
+      { x: 0.02, y: 0.605, w: 0.245, h: 0.155, label: running ? 'Parar Fábrica' : 'Arrancar Fáb.', action: 'togglePause', bg: running ? '#9a3412' : '#15803d', border: running ? '#fb923c' : '#4ade80' },
+      { x: 0.277, y: 0.605, w: 0.245, h: 0.155, label: allRobotsStopped ? 'Arrancar Robots' : 'Parar Robots', action: 'toggleAllRobots', bg: allRobotsStopped ? '#15803d' : '#b45309', border: allRobotsStopped ? '#4ade80' : '#fbbf24' },
+      { x: 0.534, y: 0.605, w: 0.195, h: 0.155, label: autoMode ? 'Auto: ON' : 'Auto: OFF', action: 'toggleAuto', bg: autoMode ? '#15803d' : '#1e293b', border: autoMode ? '#4ade80' : '#475569' },
+      { x: 0.741, y: 0.605, w: 0.114, h: 0.155, label: 'Vel −', action: 'simSpeedDown', bg: speedIdx > 0 ? '#1e3a5f' : '#1e293b' },
+      { x: 0.866, y: 0.605, w: 0.114, h: 0.155, label: 'Vel +', action: 'simSpeedUp', bg: speedIdx < SIM_SPEEDS.length - 1 ? '#1e3a5f' : '#1e293b' },
       { x: 0.02, y: 0.795, w: 0.47, h: 0.16, label: 'Guardar Tablet', action: 'hidePanel', bg: '#263241', border: '#64748b' },
       { x: 0.51, y: 0.795, w: 0.47, h: 0.16, label: 'Salir de VR', action: 'exitVR', bg: '#7f1d1d', border: '#f87171' },
     ];
   } else if (tab === 'robots') {
     bodyButtons = [
-      { x: 0.02, y: 0.59, w: 0.228, h: 0.16, label: '◀ Anterior', action: 'prevRobot', bg: '#1e293b', border: '#64748b' },
-      { x: 0.264, y: 0.59, w: 0.228, h: 0.16, label: 'Siguiente ▶', action: 'nextRobot', bg: '#1e293b', border: '#64748b' },
-      { x: 0.508, y: 0.59, w: 0.228, h: 0.16, label: '−10% Vel', action: 'speedDown', bg: '#1d4ed8', border: '#60a5fa' },
-      { x: 0.752, y: 0.59, w: 0.228, h: 0.16, label: '+10% Vel', action: 'speedUp', bg: '#1d4ed8', border: '#60a5fa' },
-      { x: 0.02, y: 0.79, w: 0.47, h: 0.165, label: 'Ir a este Robot', action: 'gotoRobot', bg: '#0f766e', border: '#2dd4bf' },
-      { x: 0.51, y: 0.79, w: 0.225, h: 0.165, label: 'Guardar', action: 'hidePanel', bg: '#263241' },
-      { x: 0.755, y: 0.79, w: 0.225, h: 0.165, label: 'Salir VR', action: 'exitVR', bg: '#7f1d1d', border: '#f87171' },
+      { x: 0.02, y: 0.59, w: 0.175, h: 0.155, label: '◀ Ant.', action: 'prevRobot', bg: '#1e293b', border: '#64748b' },
+      { x: 0.207, y: 0.59, w: 0.175, h: 0.155, label: 'Sig. ▶', action: 'nextRobot', bg: '#1e293b', border: '#64748b' },
+      { x: 0.394, y: 0.59, w: 0.242, h: 0.155, label: curRobotStopped ? 'Arrancar Robot' : 'Parar Robot', action: 'toggleRobotStop', bg: curRobotStopped ? '#15803d' : '#b45309', border: curRobotStopped ? '#4ade80' : '#fbbf24' },
+      { x: 0.648, y: 0.59, w: 0.16, h: 0.155, label: '−10% Vel', action: 'speedDown', bg: '#1d4ed8', border: '#60a5fa' },
+      { x: 0.82, y: 0.59, w: 0.16, h: 0.155, label: '+10% Vel', action: 'speedUp', bg: '#1d4ed8', border: '#60a5fa' },
+      { x: 0.02, y: 0.785, w: 0.275, h: 0.165, label: 'Ir al Robot', action: 'gotoRobot', bg: '#0f766e', border: '#2dd4bf' },
+      { x: 0.308, y: 0.785, w: 0.275, h: 0.165, label: allRobotsStopped ? 'Arrancar Todos' : 'Parar Todos', action: 'toggleAllRobots', bg: allRobotsStopped ? '#15803d' : '#9a3412', border: allRobotsStopped ? '#4ade80' : '#fb923c' },
+      { x: 0.596, y: 0.785, w: 0.185, h: 0.165, label: 'Guardar', action: 'hidePanel', bg: '#263241' },
+      { x: 0.793, y: 0.785, w: 0.187, h: 0.165, label: 'Salir VR', action: 'exitVR', bg: '#7f1d1d', border: '#f87171' },
+    ];
+  } else if (tab === 'editar') {
+    bodyButtons = [
+      // Fila 1: seleccionar sección / celdas de robots
+      { x: 0.02, y: 0.51, w: 0.175, h: 0.125, label: '◀ Zona', action: 'editPrevZone', bg: '#1e293b', border: '#64748b' },
+      { x: 0.207, y: 0.51, w: 0.175, h: 0.125, label: 'Zona ▶', action: 'editNextZone', bg: '#1e293b', border: '#64748b' },
+      { x: 0.398, y: 0.51, w: 0.136, h: 0.125, label: 'CNC', action: 'editSelectZone', payload: 'CNC', active: editZone === 'CNC', bg: '#16263b', border: '#38bdf8' },
+      { x: 0.546, y: 0.51, w: 0.136, h: 0.125, label: 'LIJ', action: 'editSelectZone', payload: 'LIJ', active: editZone === 'LIJ', bg: '#16263b', border: '#38bdf8' },
+      { x: 0.694, y: 0.51, w: 0.136, h: 0.125, label: 'ENS', action: 'editSelectZone', payload: 'ENS', active: editZone === 'ENS', bg: '#16263b', border: '#38bdf8' },
+      { x: 0.842, y: 0.51, w: 0.138, h: 0.125, label: 'BAR', action: 'editSelectZone', payload: 'BAR', active: editZone === 'BAR', bg: '#16263b', border: '#38bdf8' },
+      // Fila 2: mover en X / Z, girar 90° y cambiar paso
+      { x: 0.02, y: 0.66, w: 0.15, h: 0.135, label: '← X−', action: 'editMove', payload: '-1,0', bg: '#0369a1', border: '#38bdf8' },
+      { x: 0.182, y: 0.66, w: 0.15, h: 0.135, label: 'X+ →', action: 'editMove', payload: '1,0', bg: '#0369a1', border: '#38bdf8' },
+      { x: 0.344, y: 0.66, w: 0.15, h: 0.135, label: '↑ Z−', action: 'editMove', payload: '0,-1', bg: '#0369a1', border: '#38bdf8' },
+      { x: 0.506, y: 0.66, w: 0.15, h: 0.135, label: '↓ Z+', action: 'editMove', payload: '0,1', bg: '#0369a1', border: '#38bdf8' },
+      { x: 0.668, y: 0.66, w: 0.15, h: 0.135, label: '↻ 90°', action: 'editRotate', bg: '#1d4ed8', border: '#60a5fa' },
+      { x: 0.83, y: 0.66, w: 0.15, h: 0.135, label: `Paso ${editStep}m`, action: 'editToggleStep', bg: '#334155', border: '#94a3b8' },
+      // Fila 3: aplicar, cancelar, restaurar e ir a la zona
+      { x: 0.02, y: 0.82, w: 0.28, h: 0.14, label: '✓ Aplicar', action: 'editApply', bg: (hasDraftChanges && draftValid) ? '#15803d' : '#1e293b', border: (hasDraftChanges && draftValid) ? '#4ade80' : '#475569' },
+      { x: 0.314, y: 0.82, w: 0.21, h: 0.14, label: 'Cancelar', action: 'editCancel', bg: '#334155', border: '#64748b' },
+      { x: 0.538, y: 0.82, w: 0.215, h: 0.14, label: 'Restaurar', action: 'editReset', bg: '#7c2d12', border: '#fb923c' },
+      { x: 0.767, y: 0.82, w: 0.213, h: 0.14, label: 'Ir a Zona', action: 'editGotoZone', bg: '#0f766e', border: '#2dd4bf' },
     ];
   } else if (tab === 'flota') {
     bodyButtons = [

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
-import { ROLES, LAYERS_PER_STACK } from '../../../shared/config.js';
+import { ROLES, LAYERS_PER_STACK, BOARDS_PER_LAYER } from '../../../shared/config.js';
 import { live } from '../../net/client.js';
 import { tickAlpha, lerp, lerpAngle } from '../clock.js';
 import { useUI } from '../ui.js';
@@ -218,7 +218,7 @@ function Agv({ index, id, type }) {
       if (pistonB.current) pistonB.current.scale.y = 1 + lift * 0.9;
       if (stackG.current) {
         stackG.current.visible = a.load?.kind === 'stack';
-        if (a.load?.kind === 'stack') stack.set(Math.ceil(a.load.boards / 6), a.load.species, a.load.dry);
+        if (a.load?.kind === 'stack') stack.set(Math.min(LAYERS_PER_STACK, Math.max(1, Math.ceil(a.load.boards / BOARDS_PER_LAYER))), a.load.species, a.load.dry);
         stackG.current.position.y = 0.48 + lift * 0.16;
       }
     } else if (carriage.current) {
@@ -362,7 +362,7 @@ function Agv({ index, id, type }) {
                     <meshStandardMaterial color="#374151" metalness={0.75} roughness={0.28} />
                   </mesh>
                 ))}
-                <group position={[0.35, 0.05, 0]} rotation={[0, Math.PI / 2, 0]}>
+                <group position={[0.35, 0.05, 0]} rotation={[0, Math.PI / 2, 0]} userData={{ woodProbe: { kind: 'agv', id } }}>
                   <PalletBlock pallet={() => { const a = agvNow(index); return a?.load?.kind === 'pallet' ? a.load.pallet : null; }} />
                 </group>
               </group>

@@ -17,7 +17,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { ZONES, PIECE_Y } from '../zones.js';
 import { headingDir } from '../layout.js';
-import { SPECIES, SPECIES_IDS, BOARDS_PER_LOG, LAYERS_PER_STACK, BOARDS_PER_STACK, PRODUCTS, MC_TARGET, WOOD } from '../config.js';
+import { SPECIES, SPECIES_IDS, BOARDS_PER_LOG, BOARDS_PER_LAYER, SAW_LAYERS, LAYERS_PER_STACK, BOARDS_PER_STACK, PRODUCTS, MC_TARGET, WOOD } from '../config.js';
 import { dryLife } from './wood.js';
 import { DIMS, PALLET_PATTERN, PALLET_TOP } from '../products.js';
 import { solveWorld } from '../ik.js';
@@ -67,7 +67,8 @@ export class Logistics {
     this.saw = { state: 'IDLE', t: 0, logX: ASE.saw.deckX, species: null };
     this.outfeed = null;                    // capa de tablas (especie) en la mesa de salida
     this.stacker = { pos: { x: 12, z: -2, y: 3.6, vac: 0 }, queue: [], carrying: null, state: 'Parado' };
-    this.greenPad = s.greenPad || { species: 'pino', layers: 2, closing: false, reserved: false };
+    this.greenPad = s.greenPad || { species: 'pino', layers: 0, closing: false, reserved: false };
+    this.greenPad.layers = Math.min(LAYERS_PER_STACK, this.greenPad.layers || 0);
     this.greenPad.reserved = false;
     this.kiln = { stacks: s.kilnStacks || [{ species: 'pino', boards: 36, left: 0 }, { species: 'roble', boards: 36, left: 0 }, { species: 'haya', boards: 36, left: 0 }, { species: 'pino', boards: 36, left: 90 }, { species: 'nogal', boards: 36, left: 180 }, { species: 'roble', boards: 36, left: 270 }], doorIn: 0, doorOut: 0 };
     this.dryPad = s.dryPad || { species: 'pino', boards: 8 };
@@ -194,7 +195,7 @@ export class Logistics {
     let n = 0;
     if (this.dryPad.species === species) n += this.dryPad.boards;
     for (const s of this.kiln.stacks) if (s.species === species) n += s.boards;
-    if (this.greenPad.species === species) n += this.greenPad.layers * BOARDS_PER_LOG;
+    if (this.greenPad.species === species) n += this.greenPad.layers * BOARDS_PER_LAYER;
     if (this.outfeed === species) n += BOARDS_PER_LOG;
     if (this.deck === species) n += BOARDS_PER_LOG;
     if (this.logGantry.carrying === species && !this.logGantry.toPile) n += BOARDS_PER_LOG;
@@ -368,21 +369,23 @@ export class Logistics {
     g.state = 'Apilando';
     const top = 3.6;
     const pick = { x: ASE.saw.outX, z: ASE.saw.z }, pad = { x: ASE.pad[0], z: ASE.pad[1] };
-    const layerY = 0.45 + (gp.layers + 1) * 0.13 + 0.05;
+    const stackH = SAW_LAYERS * 0.13;
+    const layerY = 0.45 + Math.min(LAYERS_PER_STACK, gp.layers + SAW_LAYERS) * 0.13 + 0.19;
     g.queue.push(
       { to: { ...pick, y: top }, dur: travel(g.pos, pick, 3.2) },
-      { to: { y: ASE.saw.y + 0.2 }, dur: 0.7 },
+      { to: { y: ASE.saw.y + stackH + 0.16 }, dur: 0.7 },
       { to: { vac: 1 }, dur: 0.35, done: () => { g.carrying = this.outfeed; g.lot = this.outfeedLot; this.outfeed = null; this.outfeedLot = null; } },
       { to: { y: top }, dur: 0.7 },
       { to: { ...pad }, dur: travel(pick, pad, 3.2) },
       { to: { y: layerY }, dur: 0.8 },
       { to: { vac: 0 }, dur: 0.35, done: () => {
         const lot = this.w.wood.lot(g.lot);
+        const addLayers = Math.min(SAW_LAYERS, Math.max(1, LAYERS_PER_STACK - gp.layers));
         if (!gp.layers) { gp.comp = {}; gp.q = lot?.q ?? 1; gp.mc = lot?.mc ?? WOOD[g.carrying].mc0; }
-        else gp.q = ((gp.q ?? 1) * gp.layers + (lot?.q ?? 1)) / (gp.layers + 1);
+        else gp.q = ((gp.q ?? 1) * gp.layers + (lot?.q ?? 1) * addLayers) / (gp.layers + addLayers);
         if (g.lot) gp.comp[g.lot] = (gp.comp[g.lot] || 0) + BOARDS_PER_LOG;
-        gp.species = g.carrying; gp.layers++; g.carrying = null; g.lot = null;
-        if (gp.layers >= LAYERS_PER_STACK) { this.counters.greenStacks++; this.log('info', `Aserradero: pila verde de ${SPECIES[gp.species].name.toLowerCase()} completa · solicitado AGV-A`); }
+        gp.species = g.carrying; gp.layers = Math.min(LAYERS_PER_STACK, gp.layers + SAW_LAYERS); g.carrying = null; g.lot = null;
+        if (gp.layers >= LAYERS_PER_STACK) { this.counters.greenStacks++; this.log('info', `Aserradero: pila verde de ${SPECIES[gp.species].name.toLowerCase()} (${LAYERS_PER_STACK} capas) completa · solicitado AGV-A`); }
       } },
       { to: { y: top }, dur: 0.7 },
     );
@@ -580,7 +583,7 @@ export class Logistics {
         a.mission = 'Hacia la pila verde (aserradero)';
         a.steps = [
           ...this.toPort('ASE.pad'),
-          this.act('lift', 3, () => { a.load = { kind: 'stack', species: gp.species, boards: gp.layers * BOARDS_PER_LOG, dry: false, comp: gp.comp || {}, mc: gp.mc ?? WOOD[gp.species].mc0, q: gp.q ?? 1 }; gp.layers = 0; gp.closing = false; gp.reserved = false; gp.species = null; gp.comp = {}; }),
+          this.act('lift', 3, () => { a.load = { kind: 'stack', species: gp.species, boards: Math.round(gp.layers * BOARDS_PER_LAYER), dry: false, comp: gp.comp || {}, mc: gp.mc ?? WOOD[gp.species].mc0, q: gp.q ?? 1 }; gp.layers = 0; gp.closing = false; gp.reserved = false; gp.species = null; gp.comp = {}; }),
           { kind: 'call', fn: () => { a.mission = 'Pila verde → secadero'; } },
           ...this.leavePort('ASE.pad'),
           ...this.toPort('KILN.in'),
@@ -682,32 +685,11 @@ export class Logistics {
     }
     if (!a.steps.length) {
       const hp = this.port(a.homePort);
-      // Si el AGV no tiene misión urgente pero tiene buena batería, realiza rondas logísticas
-      // por el carril central (se interrumpen al instante si aparece una misión real).
-      if (a.battery > 42 && !a.charging) {
-        const patrolRoutes = {
-          'AGV-A': [[-44, -0.4], [-18, -0.4], [-18, 3.4], [-44, 3.4]],
-          'AGV-B': [[-36, 3.4], [-2, 3.4], [-2, -0.4], [-36, -0.4]],
-          'AGV-C': [[6, -0.4], [42, -0.4], [42, 3.4], [6, 3.4]],
-          'AGV-D': [[18, 3.4], [52, 3.4], [52, -0.4], [18, -0.4]],
-          'AGV-E': [[-21, 3.4], [-45, 3.4], [-45, -0.4], [-21, -0.4]],
-        };
-        const pts = patrolRoutes[a.id];
-        if (pts) {
-          a.patrolIdx = ((a.patrolIdx ?? -1) + 1) % pts.length;
-          const [wx, wz] = pts[a.patrolIdx];
-          const nav = w.plant.nav;
-          const cell = nav.isFree(wx, wz) ? null : nav.nearestFree(wx, wz);
-          const [tx, tz] = cell ? nav.center(cell[0], cell[1]) : [wx, wz];
-          if (Math.hypot(a.x - tx, a.z - tz) > 2.0) {
-            a.patrol = true;
-            a.mission = 'Ronda carril logístico';
-            a.steps = [{ kind: 'goto', x: tx, z: tz, patrol: true }];
-            return;
-          }
-        }
+      if (Math.hypot(a.x - hp.x, a.z - hp.z) > 0.9) {
+        a.patrol = false;
+        a.mission = 'Volviendo a base';
+        a.steps = this.toPort(a.homePort);
       }
-      if (Math.hypot(a.x - hp.x, a.z - hp.z) > 0.9) { a.patrol = false; a.mission = 'Volviendo a base'; a.steps = this.toPort(a.homePort); }
     }
   }
 
@@ -726,23 +708,17 @@ export class Logistics {
       a.state = 'IDLE'; a.wait = null; a.atPort = atHome ? a.homePort : null;
       if (!a.charging) this.dispatch(a);
       if (!a.steps.length) { a.mission = atHome ? (a.battery < 99 ? 'En base · cargando' : 'En base') : a.mission; return; }
-    } else if (a.patrol && !a.load) {
-      // Comprobar periódicamente si ha aparecido una misión real para interrumpir la ronda
+    } else if (!a.load && !a.charging && a.mission === 'Volviendo a base') {
+      // Si aparece un bloque o palé listo mientras vuelve a base, interrumpir la vuelta para recogerlo
       a.patrolCheck = (a.patrolCheck || 0) + dt;
-      if (a.patrolCheck >= 1.5) {
+      if (a.patrolCheck >= 1.0) {
         a.patrolCheck = 0;
         const prevSteps = a.steps;
-        const prevMission = a.mission;
-        const prevPatrolIdx = a.patrolIdx;
         a.steps = [];
-        a.patrol = false;
         this.dispatch(a);
-        if (!a.steps.length || a.patrol) {
-          // No había misión urgente: continuar la ronda actual sin perder la ruta
+        if (!a.steps.length || a.mission === 'Volviendo a base') {
           a.steps = prevSteps;
-          a.mission = prevMission;
-          a.patrolIdx = prevPatrolIdx;
-          a.patrol = true;
+          a.mission = 'Volviendo a base';
         }
       }
     }

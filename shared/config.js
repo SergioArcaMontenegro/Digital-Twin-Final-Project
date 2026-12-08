@@ -37,9 +37,11 @@ export const BOARD_M3 = 0.009;        // one board ≈ 2 m × 0.15 m × 0.03 m
 export const GRADES = [{ id: 'A', min: 0.85, factor: 1 }, { id: 'B', min: Q_EXPIRED, factor: 0.85 }, { id: 'C', min: 0, factor: 0.6 }];
 export const gradeOf = (q) => GRADES.find((g) => q >= g.min);
 
-export const BOARDS_PER_LOG = 6;         // una capa de tablas por tronco
-export const LAYERS_PER_STACK = 6;       // una pila = 6 capas = 36 tablas
-export const BOARDS_PER_STACK = BOARDS_PER_LOG * LAYERS_PER_STACK;
+export const SAW_LAYERS = 5;             // 5 capas de tablas apiladas una encima de otra por corte
+export const LAYERS_PER_STACK = 5;       // una pila = 5 capas apiladas (lista para AGV tras cada corte)
+export const BOARDS_PER_LAYER = 2;       // tablas equivalentes por capa
+export const BOARDS_PER_LOG = SAW_LAYERS * BOARDS_PER_LAYER;         // 10 tablas por tronco (5 capas)
+export const BOARDS_PER_STACK = LAYERS_PER_STACK * BOARDS_PER_LAYER; // 10 tablas por pila (más viajes AGV)
 
 // ── Acabados (barniz) ────────────────────────────────────────────────────────
 export const TONES = {

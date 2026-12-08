@@ -7,7 +7,8 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ZONES, PIECE_Y } from '../../../shared/zones.js';
-import { SPECIES, PRODUCTS, BOARDS_PER_LOG, LAYERS_PER_STACK } from '../../../shared/config.js';
+import { SPECIES, PRODUCTS, BOARDS_PER_LAYER, SAW_LAYERS, LAYERS_PER_STACK } from '../../../shared/config.js';
+const PLANKS_PER_LAYER = 6;
 import { PALLET_PATTERN, PALLET_TOP, DIMS, woodColor } from '../../../shared/products.js';
 import { pileSlot, truckSlot, PILE_CAP, TRUCK_LOGS } from '../../../shared/sim/logistics.js';
 import { live } from '../../net/client.js';
@@ -87,7 +88,7 @@ function BoardLayer({ species = 'pino', dry = false, ...props }) {
   const m = sMat(species, dry ? 'dry' : 'green');
   return (
     <group {...props}>
-      {Array.from({ length: BOARDS_PER_LOG }, (_, i) => (
+      {Array.from({ length: PLANKS_PER_LAYER }, (_, i) => (
         <mesh key={i} geometry={BOARD_GEO} material={m} position={[0, 0.025, (i - 2.5) * 0.2]} castShadow receiveShadow />
       ))}
     </group>
@@ -101,7 +102,7 @@ function useStack(layers = LAYERS_PER_STACK) {
     const boards = [];
     for (let l = 0; l < layers; l++) {
       for (const x of [-1.7, 0, 1.7]) { const s = new THREE.Mesh(BOX, MAT.sticker); s.scale.set(0.05, 0.025, 1.25); s.position.set(x, l * 0.13 + 0.0125, 0); g.add(s); s.userData.layer = l; }
-      for (let i = 0; i < BOARDS_PER_LOG; i++) {
+      for (let i = 0; i < PLANKS_PER_LAYER; i++) {
         const b = new THREE.Mesh(BOARD_GEO, sMat('pino', 'green'));
         b.position.set(0, l * 0.13 + 0.05, (i - 2.5) * 0.2); b.castShadow = true; b.receiveShadow = true;
         b.userData.layer = l; g.add(b); boards.push(b);
@@ -149,7 +150,7 @@ function LogPiles() {
   });
   return (
     <group>
-      <group ref={root}>
+      <group ref={root} userData={{ woodProbe: { kind: 'palStation', index } }}>
         {Object.entries(meshes).map(([sp, slots]) => (
           <group key={sp} userData={{ sp, woodProbe: { kind: 'yard', sp } }}>{slots.map((p, i) => <Log key={i} species={sp} position={p} />)}</group>
         ))}
@@ -246,7 +247,7 @@ function LogTruck() {
       {/* Camión de troncos */}
       <group ref={g} position={[bay, 0, G.z]} visible={false}>
         <group position={[-bay, 0, -G.z]}>
-          <group ref={logs}>{Array.from({ length: TRUCK_LOGS }, (_, i) => <Log key={i} position={truckSlot(i)} />)}</group>
+          <group ref={logs} userData={{ woodProbe: { kind: 'logTruck' } }}>{Array.from({ length: TRUCK_LOGS }, (_, i) => <Log key={i} position={truckSlot(i)} />)}</group>
         </group>
         <mesh position={[0, 1.15, 0]} castShadow receiveShadow><boxGeometry args={[10.5, 0.2, 2.4]} /><meshStandardMaterial color="#555" /></mesh>
         {[-4, -1.5, 1, 3.5].map((x) => <mesh key={x} position={[x, 1.6, 0]}><boxGeometry args={[0.1, 1.0, 2.5]} /><meshStandardMaterial color="#3b3f45" /></mesh>)}
@@ -368,7 +369,7 @@ function LogGantry() {
             <mesh position={[0, 0.02, -0.32]}><boxGeometry args={[2.6, 0.07, 0.03]} /><meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.2} toneMapped={false} /></mesh>
             <SpiderClaw side={-1} refCb={(r) => { claws.current[0] = r; }} />
             <SpiderClaw side={1} refCb={(r) => { claws.current[1] = r; }} />
-            <mesh ref={log} geometry={LOG_GEO} position={[0, -0.58, 0]} castShadow />
+            <mesh ref={log} geometry={LOG_GEO} position={[0, -0.58, 0]} userData={{ woodProbe: { kind: 'logGantry' } }} castShadow />
           </group>
         </group>
       </group>
@@ -529,7 +530,7 @@ function Sawmill() {
       const bFrac = lg.outfeed ? 1 : Math.max(0.02, cutFrac);
       boards.current.scale.set(bFrac, 1, 1);
       boards.current.position.x = lg.outfeed ? S.outX : Math.min(S.outX, front - (LOG_LEN * bFrac) / 2);
-      boards.current.children.forEach((m) => { m.material = sMat(bSpecies, 'green'); });
+      boards.current.children.forEach((m) => { if (!m.userData?.isSticker) m.material = sMat(bSpecies, 'green'); });
     }
 
     // Láser guía y lluvia intensa de serrín cuando las sierras muerden la madera
@@ -608,7 +609,7 @@ function Sawmill() {
       </group>
 
       {/* Tronco en proceso */}
-      <mesh ref={log} geometry={LOG_GEO} position={[S.deckX, y + LOG_R, z]} castShadow />
+      <mesh ref={log} geometry={LOG_GEO} position={[S.deckX, y + LOG_R, z]} userData={{ woodProbe: { kind: 'saw' } }} castShadow />
 
       {/* Pórtico industrial con tren de 5 sierras circulares dentadas visibles cortando el tronco */}
       <group position={[S.headX, 0, z]}>
@@ -717,11 +718,18 @@ function Sawmill() {
         </mesh>
       </group>
 
-      {/* 6 tablas recién aserradas (claramente separadas por los 5 cortes de sierra) */}
-      <group ref={boards} position={[S.outX, y, z]}>
-        {Array.from({ length: BOARDS_PER_LOG }, (_, i) => (
-          <mesh key={i} geometry={BOARD_GEO} position={[0, 0.035, (i - 2.5) * 0.24]} scale={[1, 1.35, 0.92]} castShadow receiveShadow />
-        ))}
+      {/* 5 capas de tablas apiladas una encima de otra recién aserradas */}
+      <group ref={boards} position={[S.outX, y, z]} userData={{ woodProbe: { kind: 'outfeed' } }}>
+        {Array.from({ length: SAW_LAYERS }, (_, l) => (
+          Array.from({ length: PLANKS_PER_LAYER }, (__, i) => (
+            <mesh key={`b-${l}-${i}`} geometry={BOARD_GEO} position={[0, l * 0.13 + 0.05, (i - 2.5) * 0.2]} castShadow receiveShadow />
+          ))
+        )).flat()}
+        {Array.from({ length: SAW_LAYERS }, (_, l) => (
+          [-1.7, 0, 1.7].map((sx) => (
+            <mesh key={`st-${l}-${sx}`} geometry={BOX} material={MAT.sticker} position={[sx, l * 0.13 + 0.0125, 0]} scale={[0.05, 0.025, 1.25]} userData={{ isSticker: true }} />
+          ))
+        )).flat()}
       </group>
     </group>
   );
@@ -743,7 +751,7 @@ function StackerGantry() {
     mast.current.position.y = -0.2 - len / 2;
     const hasLoad = !!lg.stacker.carrying;
     layer.current.visible = hasLoad;
-    if (hasLoad) layer.current.children.forEach((m) => { m.material = sMat(lg.stacker.carrying, 'green'); });
+    if (hasLoad) layer.current.children.forEach((m) => { if (!m.userData?.isSticker) m.material = sMat(lg.stacker.carrying, 'green'); });
     if (vacLed.current) {
       const col = hasLoad ? '#22c55e' : '#38bdf8';
       vacLed.current.color.set(col);
@@ -780,8 +788,17 @@ function StackerGantry() {
                 <mesh position={[0, -0.08, 0]}><cylinderGeometry args={[0.04, 0.075, 0.06, 16]} /><meshStandardMaterial color="#14181f" roughness={0.88} /></mesh>
               </group>
             )))}
-            <group ref={layer} position={[0, -0.23, 0]}>
-              {Array.from({ length: BOARDS_PER_LOG }, (_, i) => <mesh key={i} geometry={BOARD_GEO} position={[0, 0, (i - 2.5) * 0.22]} castShadow />)}
+            <group ref={layer} position={[0, -0.19 - SAW_LAYERS * 0.13, 0]} userData={{ woodProbe: { kind: 'stacker' } }}>
+              {Array.from({ length: SAW_LAYERS }, (_, l) => (
+                Array.from({ length: PLANKS_PER_LAYER }, (__, i) => (
+                  <mesh key={`sb-${l}-${i}`} geometry={BOARD_GEO} position={[0, l * 0.13 + 0.05, (i - 2.5) * 0.2]} castShadow />
+                ))
+              )).flat()}
+              {Array.from({ length: SAW_LAYERS }, (_, l) => (
+                [-1.7, 0, 1.7].map((sx) => (
+                  <mesh key={`ss-${l}-${sx}`} geometry={BOX} material={MAT.sticker} position={[sx, l * 0.13 + 0.0125, 0]} scale={[0.05, 0.025, 1.25]} userData={{ isSticker: true }} />
+                ))
+              )).flat()}
             </group>
           </group>
         </group>
@@ -860,7 +877,7 @@ export function KilnZone() {
       g.visible = !!s;
       if (!s) return;
       g.userData.b.material = sMat(s.species, s.left > 0 ? 'green' : 'dry');
-      g.userData.b.scale.y = 0.13 * Math.max(1, Math.round(s.boards / BOARDS_PER_LOG));
+      g.userData.b.scale.y = 0.13 * Math.min(LAYERS_PER_STACK, Math.max(1, Math.round(s.boards / BOARDS_PER_LAYER)));
       g.userData.b.position.y = 0.45 + g.userData.b.scale.y / 2;
       g.userData.tag.material.color.set(s.left > 0 ? '#2f8cff' : (s.q ?? 1) < 0.7 ? '#ff5a4a' : (s.q ?? 1) < 0.85 ? '#ffb020' : '#3ddc84');
     });
@@ -940,7 +957,7 @@ export function PlanerZone() {
   const hazardTex = useMemo(() => getHazardStripeTexture(3), []);
   useFrame(({ clock }, dt) => {
     const lg = L(); if (!lg) return;
-    st.set(Math.ceil(lg.dryPad.boards / BOARDS_PER_LOG), lg.dryPad.species, true);
+    st.set(Math.min(LAYERS_PER_STACK, Math.ceil(lg.dryPad.boards / BOARDS_PER_LAYER)), lg.dryPad.species, true);
     const w = live.tick?.line?.work?.CEP;
     const on = w && w.kind && !w.done;
     rollers.current.forEach((r) => { if (r) r.rotation.z += dt * (on ? 18 : 1.5); });
@@ -1054,7 +1071,7 @@ function PalletOnStation({ index }) {
   const [x, z, rot] = ZONES.PAL.geo.pallets[index];
   return (
     <group position={[x, 0, z]} rotation={[0, rot ? -Math.PI / 2 : 0, 0]}>
-      <group ref={root}>
+      <group ref={root} userData={{ woodProbe: { kind: 'palStation', index } }}>
         <mesh position={[0, 0.07, 0]} material={MAT.pallet} castShadow receiveShadow><boxGeometry args={[1.2, 0.14, 1.0]} /></mesh>
         <group ref={itemsRef} />
         <mesh ref={film} geometry={BOX} material={MAT.film} />
@@ -1243,7 +1260,7 @@ export function WarehouseZone() {
             </group>
           ))}
           {G.bays.map((x, bay) => G.levels.map((ly, lvl) => (
-            <group key={`${bay}${lvl}`} position={[x, ly - 0.12 + (lvl ? 0.05 : 0.12), z]}>
+            <group key={`${bay}${lvl}`} position={[x, ly - 0.12 + (lvl ? 0.05 : 0.12), z]} userData={{ woodProbe: { kind: 'warehouse', slotKey: `${row}_${bay}_${lvl}` } }}>
               <PalletBlock pallet={() => live.scene?.slots?.[`${row}_${bay}_${lvl}`]} />
             </group>
           )))}
