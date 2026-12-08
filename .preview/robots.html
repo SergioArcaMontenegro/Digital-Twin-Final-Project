@@ -1,0 +1,17 @@
+<!doctype html><html><body style="margin:0;background:#dcdad4">
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const P=new URLSearchParams(location.search); const pose=P.get('pose')||'zero';
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); r.setSize(1500,700); r.shadowMap.enabled=true; document.body.appendChild(r.domElement);
+const s=new THREE.Scene(); s.background=new THREE.Color('#dcdad4');
+const c=new THREE.PerspectiveCamera(32,1500/700,0.1,100); c.position.set(+P.get('cx')||4.4,+P.get('cy')||3.4,+P.get('cz')||10); c.lookAt(+P.get("tx")||4.4,1.3,0);
+s.add(new THREE.HemisphereLight('#fff','#888',1.6)); const d=new THREE.DirectionalLight('#fff',2.5); d.position.set(5,8,6); d.castShadow=true; d.shadow.camera.left=-8;d.shadow.camera.right=12; s.add(d);
+const fl=new THREE.Mesh(new THREE.PlaneGeometry(40,40),new THREE.MeshStandardMaterial({color:'#cfcdc6'})); fl.rotation.x=-Math.PI/2; fl.receiveShadow=true; s.add(fl);
+const files=['robot_cnc','robot_sanding','robot_assembly','robot_varnish','robot_palletizer']; const L=new GLTFLoader(); let n=0;
+files.forEach((f,i)=>L.load('/public/models/'+f+'.glb',g=>{const o=g.scene; o.position.x=i*2.3-0.4; o.traverse(m=>{if(m.isMesh){m.castShadow=true;m.receiveShadow=true}});
+ const J=k=>o.getObjectByName(k);
+ if(pose==='work'){J('J1').rotation.y=0.6; J('J2').rotation.z=-0.45; J('J3').rotation.z=0.2; J('J5').rotation.z=-(Math.PI/2)+0.25; }
+ s.add(o); if(++n===5){r.render(s,c); document.title='done';}}));
+</script></body></html>
