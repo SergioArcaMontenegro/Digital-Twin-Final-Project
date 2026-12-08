@@ -23,7 +23,7 @@ import {
 import { ZONES } from '../zones.js';
 import { T_ALARM, slowdown } from './twin.js';
 
-const AVG_LEAD = 65 * 60;        // plazo medio de un camión de troncos (40–90 min)
+const AVG_LEAD = 25 * 60;        // plazo medio de un camión de troncos en modo automático (15–35 min)
 const UNLOAD = 15 * 60;          // descarga + espera en el patio
 const SAW = 10 * 60;             // aserrar y apilar
 const MOVE = 5 * 60;             // AGV hasta la cepilladora
@@ -255,19 +255,20 @@ export class Autopilot {
       const rows = proj.filter((x) => x.species === s);
       const short = rows.reduce((a, x) => a + x.short, 0);
       const stock = L.yard[s] + E.inTransit(s);
-      // colchón en el patio (sobre todo pino) para no esperar el plazo del camión
-      const cushion = Math.max(0, (s === 'pino' ? 14 : rows.length ? 6 : 0) - stock);
+      // colchón constante en el patio para las 4 especies (mantiene las pilas visibles y el aserradero abastecido)
+      const baseCushion = s === 'pino' ? 16 : rows.length ? 8 : 6;
+      const cushion = Math.max(0, baseCushion - stock);
       let logs = Math.max(Math.ceil(short / BOARDS_PER_LOG), cushion);
       // precio bajo: aprovechar para el pino
-      const cheap = s === 'pino' && E.market[s] < 0.9 && stock < 24 && E.cash > 30000;
-      if (cheap) logs = Math.max(logs, 24 - stock);
+      const cheap = s === 'pino' && E.market[s] < 0.9 && stock < 26 && E.cash > 30000;
+      if (cheap) logs = Math.max(logs, 26 - stock);
       logs = Math.min(logs, YARD_MAX - stock);                 // el patio no admite más
       if (logs <= 0) continue;
       let left = short, trucks = 0;
       while (logs > 0 && trucks < 2) {
-        const n = Math.min(12, logs < 6 && trucks === 0 ? Math.max(logs, Math.min(6, YARD_MAX - stock)) : logs);
+        const n = Math.min(12, logs < 8 && trucks === 0 ? Math.max(logs, Math.min(8, YARD_MAX - stock)) : logs);
         if (E.cash - n * E.logPrice(s) - COSTS.logTransport < reserve && !left) break;
-        const r = E.buyLogs(s, n, 'Modo automático');
+        const r = E.buyLogs(s, n, 'Modo automático', [15, 20]);
         if (!r.ok) break;
         const p = E.purchase(r.id);
         this._tq = null;

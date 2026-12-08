@@ -112,10 +112,10 @@ export const ZONES = {
     spots: {},
   },
   AGVB: {
-    name: 'Base y carga de AGVs', short: 'Base AGV', color: '#2f8cff', size: [13, 4.5], movable: true,
-    geo: { chargers: [-4.5, -1.5, 1.5, 4.5] },
-    ports: {},               // chg_0 … chg_3
-    blocks: [-4.5, -1.5, 1.5, 4.5].map((x) => [x - 0.35, -2.25, x + 0.35, -1.6]),
+    name: 'Base y carga de AGVs', short: 'Base AGV', color: '#2f8cff', size: [15, 4.5], movable: true,
+    geo: { chargers: [-5.2, -2.6, 0, 2.6, 5.2] },
+    ports: {},               // chg_0 … chg_4
+    blocks: [-5.2, -2.6, 0, 2.6, 5.2].map((x) => [x - 0.35, -2.25, x + 0.35, -1.6]),
     spots: {},
   },
   SEC: {

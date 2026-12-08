@@ -266,13 +266,16 @@ export function XRSessionBridge({ api, controls, plant }) {
   // Locks de botones discretos (evitan disparos repetidos en cada frame)
   const btnLock = useRef({ b: false, y: false, x: false, a: false });
 
-  // Estado React para la Tablet VR
+  // Estado React para la Tablet VR y el menú de instrucciones (botón B)
   const [tabletVisible, setTabletVisible] = useState(true);
+  const [controlsHudVisible, setControlsHudVisible] = useState(false);
   const [tabletTab, setTabletTab] = useState('planta');
   const [heldHand, setHeldHand] = useState(null);
   const [tickSnap, setTickSnap] = useState({ running: true, speed: 1 });
   const tabletVisibleRef = useRef(true);
   tabletVisibleRef.current = tabletVisible;
+  const controlsHudVisibleRef = useRef(false);
+  controlsHudVisibleRef.current = controlsHudVisible;
 
   const xrPresenting = useUI((s) => s.xrPresenting);
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
@@ -291,9 +294,9 @@ export function XRSessionBridge({ api, controls, plant }) {
     const rig = rigRef.current;
     const tab = tabletRef.current;
     if (!rig || !tab) return;
-    const xrCam = gl.xr.getCamera();
-    xrCam.getWorldPosition(TMP_V1);
-    xrCam.getWorldQuaternion(TMP_QUAT);
+    rig.updateMatrixWorld(true);
+    camera.getWorldPosition(TMP_V1);
+    camera.getWorldQuaternion(TMP_QUAT);
 
     TMP_FWD.set(0, 0, -1).applyQuaternion(TMP_QUAT);
     TMP_FWD.y = 0;
@@ -691,11 +694,14 @@ export function XRSessionBridge({ api, controls, plant }) {
       setTickSnap({ running: tk.running, speed: tk.speed });
     }
 
-    // Dirección horizontal de la mirada del usuario
-    xrCam.getWorldQuaternion(TMP_QUAT);
+    // Dirección horizontal de la mirada REAL del usuario en mundo (combina cabeza + giro del rig).
+    // Usamos `camera` (hija de `rig`) y NO `xrCam` (que ignora `rig.rotation.y` al recomponer matrixWorld).
+    rig.updateMatrixWorld(true);
+    camera.getWorldQuaternion(TMP_QUAT);
     TMP_FWD.set(0, 0, -1).applyQuaternion(TMP_QUAT);
     TMP_FWD.y = 0;
     if (TMP_FWD.lengthSq() > 1e-5) TMP_FWD.normalize();
+    else TMP_FWD.set(0, 0, -1).applyQuaternion(rig.quaternion);
     TMP_RIGHT.crossVectors(TMP_FWD, UP).normalize();
 
     const moveSpeed = 6.6 * dt;
@@ -727,12 +733,9 @@ export function XRSessionBridge({ api, controls, plant }) {
         } else if (!btnA) {
           btnLock.current.a = false;
         }
-        // Botón B (derecho): mostrar / guardar Tablet VR
+        // Botón B (derecho): mostrar / ocultar menú de instrucciones de movimiento
         if (btnB && !btnLock.current.b) {
-          const next = !tabletVisibleRef.current;
-          setTabletVisible(next);
-          if (next) pendingPlaceInFront.current = true;
-          else { heldCtrlRef.current = null; heldHandRef.current = null; setHeldHand(null); }
+          setControlsHudVisible(!controlsHudVisibleRef.current);
           btnLock.current.b = true;
         } else if (!btnB) {
           btnLock.current.b = false;
@@ -745,7 +748,8 @@ export function XRSessionBridge({ api, controls, plant }) {
         }
         if (Math.abs(axX) > 0.18) {
           const angle = -axX * turnSpeed;
-          xrCam.getWorldPosition(TMP_V1);
+          rig.updateMatrixWorld(true);
+          camera.getWorldPosition(TMP_V1);
           const dx = rig.position.x - TMP_V1.x;
           const dz = rig.position.z - TMP_V1.z;
           const c = Math.cos(angle);
@@ -940,8 +944,8 @@ export function XRSessionBridge({ api, controls, plant }) {
           tickSnap={tickSnap}
         />
       </group>
-      {/* Ventanita fija a la derecha de la cámara VR con instrucciones de movimiento */}
-      <VRControlsHud />
+      {/* Ventanita de instrucciones de movimiento (se activa/oculta con el botón B del mando derecho) */}
+      <VRControlsHud visible={controlsHudVisible} />
       {/* Punto luminoso de precisión sobre la tablet al apuntar */}
       <mesh ref={cursorRef} visible={false} frustumCulled={false}>
         <sphereGeometry args={[0.006, 12, 12]} />

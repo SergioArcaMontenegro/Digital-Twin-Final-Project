@@ -10,40 +10,16 @@ import { useUI } from '../ui.js';
 import { useStack, PalletBlock } from './Machines.jsx';
 import { Forklift } from './WoodScene.jsx';
 import { VRAgvBadge } from '../xr/VRBadges.jsx';
+import {
+  getBrushedMetalPBR,
+  getDiamondPlatePBR,
+  getHazardStripeTexture,
+  getPowderCoatBump,
+} from './pbrTextures.js';
 
 const BEACON = { MOVING: '#22c55e', WAIT: '#f59e0b', ACTION: '#38bdf8', IDLE: '#60a5fa' };
 const agvNow = (i) => live.tick?.logistics?.agvs?.[i];
 const agvPrev = (i, id) => live.prev?.logistics?.agvs?.find((a) => a.id === id);
-
-/** Textura procedural de franjas de seguridad amarillo/negro para paragolpes AGV. */
-let _hazardTex = null;
-function getHazardTexture() {
-  if (_hazardTex) return _hazardTex;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#eab308';
-  ctx.fillRect(0, 0, 256, 64);
-  ctx.fillStyle = '#181c22';
-  for (let x = -64; x < 320; x += 48) {
-    ctx.beginPath();
-    ctx.moveTo(x, 64);
-    ctx.lineTo(x + 24, 64);
-    ctx.lineTo(x + 56, 0);
-    ctx.lineTo(x + 32, 0);
-    ctx.closePath();
-    ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(2, 1);
-  tex.anisotropy = 4;
-  _hazardTex = tex;
-  return tex;
-}
 
 /** Textura de proyección de seguridad "Blue-Spot" en el suelo delante del AGV. */
 let _blueSpotTex = null;
@@ -104,23 +80,28 @@ function makeAgvDecalTexture(id, accent) {
   return tex;
 }
 
-/** Rueda industrial con neumático de poliuretano y llanta metálica. */
+/** Rueda industrial con neumático de poliuretano y llanta metálica cepillada. */
 function AgvWheel({ wheelRef, x, z, r = 0.16, w = 0.11 }) {
   return (
     <group ref={wheelRef} position={[x, r, z]}>
       <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
-        <cylinderGeometry args={[r, r, w, 20]} />
-        <meshStandardMaterial color="#1a1e24" roughness={0.82} metalness={0.12} />
+        <cylinderGeometry args={[r, r, w, 22]} />
+        <meshStandardMaterial color="#181c22" roughness={0.84} metalness={0.12} />
       </mesh>
-      {/* Llanta central */}
+      {/* Llanta central metálica */}
       <mesh rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[r * 0.56, r * 0.56, w + 0.012, 16]} />
-        <meshStandardMaterial color="#94a3b8" metalness={0.78} roughness={0.28} />
+        <cylinderGeometry args={[r * 0.56, r * 0.56, w + 0.012, 18]} />
+        <meshStandardMaterial color="#cbd5e1" metalness={0.88} roughness={0.2} />
       </mesh>
       {/* Barra de radio visible para apreciar claramente el giro de la rueda */}
       <mesh position={[0, 0, 0]}>
         <boxGeometry args={[r * 0.96, r * 0.18, w + 0.018]} />
-        <meshStandardMaterial color="#334155" metalness={0.65} roughness={0.35} />
+        <meshStandardMaterial color="#334155" metalness={0.72} roughness={0.32} />
+      </mesh>
+      {/* Tapacubos central */}
+      <mesh rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[r * 0.18, r * 0.18, w + 0.024, 12]} />
+        <meshStandardMaterial color="#0f172a" metalness={0.75} roughness={0.28} />
       </mesh>
     </group>
   );
@@ -153,8 +134,11 @@ function Agv({ index, id, type }) {
   const stack = useStack(LAYERS_PER_STACK);
   const lineRef = useRef(null);
 
-  const color = { 'AGV-A': '#f59e0b', 'AGV-B': '#10b981', 'AGV-C': '#f97316', 'AGV-D': '#3b82f6' }[id] || '#38bdf8';
-  const hazardTex = useMemo(() => getHazardTexture(), []);
+  const color = { 'AGV-A': '#f59e0b', 'AGV-B': '#10b981', 'AGV-C': '#f97316', 'AGV-D': '#3b82f6', 'AGV-E': '#06b6d4' }[id] || '#38bdf8';
+  const hazardTex = useMemo(() => getHazardStripeTexture(2), []);
+  const metalPbr = useMemo(() => getBrushedMetalPBR(), []);
+  const powderBump = useMemo(() => getPowderCoatBump(), []);
+  const dp = useMemo(() => getDiamondPlatePBR([3, 2]), []);
   const spotTex = useMemo(() => getBlueSpotTexture(), []);
   const decalTex = useMemo(() => makeAgvDecalTexture(id, color), [id, color]);
   useEffect(() => () => decalTex.dispose(), [decalTex]);
@@ -269,27 +253,27 @@ function Agv({ index, id, type }) {
               {/* Chasis inferior blindado */}
               <mesh position={[-0.38, 0.28, 0]} castShadow receiveShadow>
                 <boxGeometry args={[1.48, 0.34, 1.18]} />
-                <meshStandardMaterial color="#1f2937" metalness={0.58} roughness={0.38} />
+                <meshStandardMaterial color="#1f2937" metalness={0.64} roughness={0.34} bumpMap={powderBump} bumpScale={0.002} />
               </mesh>
-              {/* Carrocería superior industrial en blanco perla metálico */}
+              {/* Carrocería superior industrial en blanco perla automotriz clearcoat */}
               <mesh position={[-0.42, 0.66, 0]} castShadow receiveShadow>
                 <boxGeometry args={[1.32, 0.44, 1.12]} />
-                <meshStandardMaterial color="#edf1f5" metalness={0.28} roughness={0.34} />
+                <meshPhysicalMaterial color="#f1f5f9" metalness={0.28} roughness={0.24} clearcoat={0.82} clearcoatRoughness={0.14} />
               </mesh>
               {/* Contrapeso trasero curvo/biselado grafito */}
               <mesh position={[-1.08, 0.56, 0]} castShadow>
                 <boxGeometry args={[0.26, 0.68, 1.14]} />
-                <meshStandardMaterial color="#273242" metalness={0.55} roughness={0.42} />
+                <meshStandardMaterial color="#253040" metalness={0.62} roughness={0.38} bumpMap={powderBump} bumpScale={0.003} />
               </mesh>
               {/* Paragolpes trasero de seguridad con franjas amarillo/negro */}
               <mesh position={[-1.22, 0.22, 0]}>
                 <boxGeometry args={[0.04, 0.16, 1.16]} />
-                <meshStandardMaterial map={hazardTex} roughness={0.55} />
+                <meshStandardMaterial map={hazardTex} roughness={0.45} />
               </mesh>
-              {/* Capó superior de color corporativo + rejillas laterales */}
+              {/* Capó superior de color corporativo clearcoat */}
               <mesh position={[-0.42, 0.91, 0]} castShadow>
                 <boxGeometry args={[1.26, 0.08, 1.06]} />
-                <meshStandardMaterial color={color} metalness={0.32} roughness={0.36} />
+                <meshPhysicalMaterial color={color} metalness={0.35} roughness={0.24} clearcoat={0.85} clearcoatRoughness={0.12} />
               </mesh>
               {/* Bandas LED laterales de estado */}
               {[-0.575, 0.575].map((sz, i) => (
@@ -330,16 +314,16 @@ function Agv({ index, id, type }) {
                 </mesh>
               ))}
 
-              {/* Mástil dúplex con cilindro hidráulico central y travesaños */}
+              {/* Mástil dúplex con cilindro hidráulico cromado cepillado y travesaños */}
               {[-0.44, 0.44].map((z) => (
                 <mesh key={`m${z}`} position={[0.62, 1.48, z]} castShadow>
                   <boxGeometry args={[0.12, 2.84, 0.11]} />
-                  <meshStandardMaterial color="#2b3544" metalness={0.72} roughness={0.3} />
+                  <meshStandardMaterial color="#2b3544" metalness={0.78} roughness={0.28} bumpMap={metalPbr.bumpMap} roughnessMap={metalPbr.roughnessMap} />
                 </mesh>
               ))}
               <mesh position={[0.62, 1.38, 0]} castShadow>
-                <cylinderGeometry args={[0.045, 0.05, 2.45, 14]} />
-                <meshStandardMaterial color="#cbd5e1" metalness={0.9} roughness={0.18} />
+                <cylinderGeometry args={[0.045, 0.05, 2.45, 16]} />
+                <meshStandardMaterial color="#dce4ee" metalness={0.95} roughness={0.16} bumpMap={metalPbr.bumpMap} />
               </mesh>
               {[0.75, 1.75, 2.86].map((my) => (
                 <mesh key={my} position={[0.62, my, 0]}>
@@ -406,23 +390,23 @@ function Agv({ index, id, type }) {
               </mesh>
             </group>
           ) : (
-            /* ── AMR INDUSTRIAL DE PLATAFORMA ELEVADORA (AGV-A / AGV-B) ── */
+            /* ── AMR INDUSTRIAL DE PLATAFORMA ELEVADORA (AGV-A / AGV-B / AGV-E) ── */
             <group>
-              {/* Falda inferior grafito con pasos de rueda */}
+              {/* Falda inferior grafito powder-coat con pasos de rueda */}
               <mesh position={[0, 0.15, 0]} castShadow receiveShadow>
                 <boxGeometry args={[2.16, 0.18, 1.24]} />
-                <meshStandardMaterial color="#1a222d" metalness={0.6} roughness={0.38} />
+                <meshStandardMaterial color="#1a222d" metalness={0.65} roughness={0.35} bumpMap={powderBump} bumpScale={0.002} />
               </mesh>
-              {/* Carrocería principal esculpida en blanco técnico / aluminio */}
+              {/* Carrocería principal esculpida en blanco perla clearcoat */}
               <mesh position={[0, 0.30, 0]} castShadow receiveShadow>
                 <boxGeometry args={[2.06, 0.17, 1.18]} />
-                <meshStandardMaterial color="#edf1f5" metalness={0.3} roughness={0.32} />
+                <meshPhysicalMaterial color="#f1f5f9" metalness={0.3} roughness={0.24} clearcoat={0.82} clearcoatRoughness={0.14} />
               </mesh>
-              {/* Carena lateral de color de flota */}
+              {/* Carena lateral de color de flota clearcoat */}
               {[-0.605, 0.605].map((sz) => (
                 <mesh key={`side-${sz}`} position={[0, 0.25, sz]} castShadow>
                   <boxGeometry args={[1.66, 0.12, 0.035]} />
-                  <meshStandardMaterial color={color} metalness={0.35} roughness={0.34} />
+                  <meshPhysicalMaterial color={color} metalness={0.36} roughness={0.24} clearcoat={0.86} clearcoatRoughness={0.12} />
                 </mesh>
               ))}
               {/* Paragolpes delantero y trasero con franjas de seguridad amarillo/negro */}
@@ -478,28 +462,28 @@ function Agv({ index, id, type }) {
 
               {/* Pistones hidráulicos cromados de elevación */}
               <mesh ref={pistonA} position={[-0.42, 0.36, 0]}>
-                <cylinderGeometry args={[0.055, 0.065, 0.18, 14]} />
-                <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.18} />
+                <cylinderGeometry args={[0.055, 0.065, 0.18, 16]} />
+                <meshStandardMaterial color="#dce4ee" metalness={0.95} roughness={0.15} bumpMap={metalPbr.bumpMap} />
               </mesh>
               <mesh ref={pistonB} position={[0.42, 0.36, 0]}>
-                <cylinderGeometry args={[0.055, 0.065, 0.18, 14]} />
-                <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.18} />
+                <cylinderGeometry args={[0.055, 0.065, 0.18, 16]} />
+                <meshStandardMaterial color="#dce4ee" metalness={0.95} roughness={0.15} bumpMap={metalPbr.bumpMap} />
               </mesh>
 
-              {/* Mesa elevadora superior antideslizante con topes de centrado */}
+              {/* Mesa elevadora superior de chapa lagrimada antideslizante con topes de centrado */}
               <group ref={plate} position={[0, 0.42, 0]}>
                 <mesh castShadow receiveShadow>
                   <boxGeometry args={[1.64, 0.065, 1.02]} />
-                  <meshStandardMaterial color="#2b3544" metalness={0.65} roughness={0.38} />
+                  <meshStandardMaterial color="#2b3544" metalness={0.75} roughness={0.34} bumpMap={dp.bumpMap} bumpScale={0.015} />
                 </mesh>
                 <mesh position={[0, 0.036, 0]}>
                   <boxGeometry args={[1.52, 0.012, 0.90]} />
-                  <meshStandardMaterial color="#111827" roughness={0.92} />
+                  <meshStandardMaterial color="#18202c" metalness={0.55} roughness={0.48} bumpMap={dp.bumpMap} bumpScale={0.018} />
                 </mesh>
                 {[[-0.72, -0.42], [0.72, -0.42], [-0.72, 0.42], [0.72, 0.42]].map(([cx, cz]) => (
                   <mesh key={`c${cx}${cz}`} position={[cx, 0.055, cz]}>
                     <boxGeometry args={[0.1, 0.05, 0.1]} />
-                    <meshStandardMaterial color={color} metalness={0.35} roughness={0.4} />
+                    <meshPhysicalMaterial color={color} metalness={0.36} roughness={0.26} clearcoat={0.8} />
                   </mesh>
                 ))}
               </group>
@@ -568,8 +552,8 @@ function Agv({ index, id, type }) {
 }
 
 export function Agvs() {
-  const list = useMemo(() => [['AGV-A', 'lift'], ['AGV-B', 'lift'], ['AGV-C', 'fork'], ['AGV-D', 'fork']], []);
-  return [...list.map(([id, type], i) => <Agv key={id} index={i} id={id} type={type} />), <Forklift key="CAR-1" index={4} id="CAR-1" />];
+  const list = useMemo(() => [['AGV-A', 'lift'], ['AGV-B', 'lift'], ['AGV-C', 'fork'], ['AGV-D', 'fork'], ['AGV-E', 'lift']], []);
+  return [...list.map(([id, type], i) => <Agv key={id} index={i} id={id} type={type} />), <Forklift key="CAR-1" index={5} id="CAR-1" />];
 }
 
 // ═════════════════════════════════════════════════════════════════════════════

@@ -35,14 +35,19 @@ export function usePlant() {
   }, [key, draftKey, placementsKey]);
 }
 
-/** Entorno IBL memoizado: evita re-renderizar la CubeCamera de drei durante sesiones WebXR (causa de destellos cada 1 s). */
+/** Entorno IBL industrial fotorrealista memoizado (frames=1 evita destellos en WebXR). */
 const PlantEnvironment = memo(function PlantEnvironment() {
   return (
     <Environment resolution={256} frames={1}>
-      <Lightformer form="rect" intensity={1.45} position={[0, 14, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[44, 22, 1]} color="#f8fbff" />
-      <Lightformer form="rect" intensity={0.9} position={[-25, 8, 12]} rotation={[0, Math.PI / 2, 0]} scale={[22, 10, 1]} color="#fff5e6" />
-      <Lightformer form="rect" intensity={0.85} position={[25, 8, -12]} rotation={[0, -Math.PI / 2, 0]} scale={[22, 10, 1]} color="#d6e8ff" />
-      <Lightformer form="ring" intensity={0.7} position={[0, 10, 26]} rotation={[0, Math.PI, 0]} scale={[14, 14, 1]} color="#ffffff" />
+      {/* Lucernarios cenitales industriales (crean reflejos nítidos en robots y acero cepillado) */}
+      <Lightformer form="rect" intensity={2.2} position={[0, 14, -8]} rotation={[Math.PI / 2, 0, 0]} scale={[48, 8, 1]} color="#f4f9ff" />
+      <Lightformer form="rect" intensity={2.0} position={[0, 14, 8]} rotation={[Math.PI / 2, 0, 0]} scale={[48, 8, 1]} color="#fffaf2" />
+      {/* Ventanales laterales cálido/frío para modelado volumétrico en VR */}
+      <Lightformer form="rect" intensity={1.3} position={[-28, 8, 10]} rotation={[0, Math.PI / 2, 0]} scale={[28, 8, 1]} color="#ffefd8" />
+      <Lightformer form="rect" intensity={1.15} position={[28, 8, -10]} rotation={[0, -Math.PI / 2, 0]} scale={[28, 8, 1]} color="#cde2ff" />
+      <Lightformer form="ring" intensity={0.95} position={[0, 11, 28]} rotation={[0, Math.PI, 0]} scale={[16, 16, 1]} color="#ffffff" />
+      {/* Rebote oscuro del suelo para dar alto contraste metálico a piezas cromadas */}
+      <Lightformer form="rect" intensity={0.35} position={[0, -10, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[60, 40, 1]} color="#334155" />
     </Environment>
   );
 });
@@ -167,18 +172,18 @@ function Scene() {
       <CameraRig controls={controls} />
       <EditDrag plant={plant} controls={controls} />
       <XRSessionBridge api={api} controls={controls} plant={plant} />
-      <color attach="background" args={['#dde3ea']} />
-      <fog attach="fog" args={['#dde3ea', 190, 400]} />
+      <color attach="background" args={['#d4dde7']} />
+      <fog attach="fog" args={['#d4dde7', 175, 380]} />
       <PlantEnvironment />
-      <hemisphereLight args={['#f0f5fa', '#7d858e', 0.68]} />
-      <ambientLight intensity={0.12} />
+      <hemisphereLight args={['#eef5fc', '#4e5b69', 0.62]} />
+      <ambientLight intensity={0.08} />
       <directionalLight
-        castShadow position={[-34, 62, 32]} intensity={1.55} color="#fffaf0"
-        shadow-mapSize={[2048, 2048]} shadow-bias={-0.0003} shadow-normalBias={0.03}
-        shadow-camera-left={-80} shadow-camera-right={80} shadow-camera-top={42} shadow-camera-bottom={-42}
-        shadow-camera-near={1} shadow-camera-far={175}
+        castShadow position={[-34, 64, 30]} intensity={1.85} color="#fff7ea"
+        shadow-mapSize={[2048, 2048]} shadow-bias={-0.00025} shadow-normalBias={0.03} shadow-radius={3}
+        shadow-camera-left={-78} shadow-camera-right={78} shadow-camera-top={40} shadow-camera-bottom={-40}
+        shadow-camera-near={2} shadow-camera-far={175}
       />
-      <directionalLight position={[42, 32, -28]} intensity={0.45} color="#dce8ff" />
+      <directionalLight position={[44, 34, -28]} intensity={0.58} color="#cfe2ff" />
       <Building />
       <Luminaires />
       <Suspense fallback={null}>
@@ -208,7 +213,7 @@ export default function Viewer() {
           xrCompatible: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 0.98,
+          toneMappingExposure: 1.05,
         }}
         onPointerMissed={() => { if (!useUI.getState().edit) useUI.getState().select(null); }}
       >

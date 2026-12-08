@@ -84,7 +84,11 @@ const finsX = (r, x0, x1, n, t = 0.006) => Array.from({ length: n }, (_, i) => {
 });
 
 function normalize(g) {
-  for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+  for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+  if (!g.attributes.uv) {
+    const count = g.attributes.position.count;
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+  }
   g.morphAttributes = {};
   g.clearGroups();
   return mergeVertices(g, 1e-5);
@@ -315,6 +319,10 @@ function buildArm6(modelKey) {
       rbox(0.024, shoulderH * 0.38, shW * 0.66, 0.008, a1 * 0.42 + (a1 + R.upper * 2.5) / 2, shoulderH * 0.47, 0),
       rbox(R.turret * 0.55, 0.05, shW * 0.94, 0.01, -R.turret * 0.32, shoulderH * 0.52, 0),
     ],
+    safety: [
+      rbox(0.016, 0.055, shW * 0.72, 0.004, a1 * 0.42 + (a1 + R.upper * 2.5) / 2 + 0.01, shoulderH * 0.22, 0),
+      rbox(0.016, 0.055, shW * 0.72, 0.004, -R.turret * 0.71, shoulderH * 0.32, 0),
+    ],
     hose: [
       cylY(0.032, 0.032, 0.0, shoulderH * 0.9, -R.turret * 0.95, 0.12, 12),   // paquete de cables hacia el brazo
     ],
@@ -399,7 +407,9 @@ function buildArm6(modelKey) {
       rbox(0.08, R.wrist * 2.3, forkW * 2 + 0.08, 0.012, j5x - R.wrist * 1.4, 0, 0),
     ],
     accent: [cylX(R.fore * 1.01, R.fore * 1.0, 0.04, 0.09)],
+    safety: [cylX(R.fore * 0.87, R.fore * 0.86, (j5x - R.wrist * 1.4) * 0.75, (j5x - R.wrist * 1.4) * 0.75 + 0.035)],
     joint: [cylX(R.fore * 1.05, R.fore * 1.05, 0, 0.03), cylX(R.fore * 0.86, R.fore * 0.86, (j5x - R.wrist * 1.4) * 0.6, (j5x - R.wrist * 1.4) * 0.6 + 0.025)],
+    steel: [...boltsX(8, R.fore * 0.92, 0.012, 0.009, 0.014)],
     hose: [cylX(0.022, 0.022, 0.05, j5x - R.wrist * 1.6, R.fore * 1.1, 0, 10)],
   }));
 
@@ -470,10 +480,18 @@ function buildPalletizer(modelKey) {
   const j2 = node('J2', a1, shoulderH, 0);
   j1.add(j2);
   j2.add(link('Link2', M, {
-    body: [rbox(0.26, L2 + 0.2, w * 0.9, 0.04, 0, L2 / 2, 0)],
-    accent: [rbox(0.27, L2 * 0.55, 0.012, 0.005, 0, L2 / 2, w * 0.45 + 0.006), rbox(0.27, L2 * 0.55, 0.012, 0.005, 0, L2 / 2, -w * 0.45 - 0.006)],
-    joint: [cylZ(R.upper * 0.95, w + 0.04, 0, L2, 0)],
-    hose: [cylY(0.035, 0.035, 0.15, L2 - 0.15, -0.16, 0, 12)],
+    body: [rbox(0.28, L2 + 0.22, w * 0.92, 0.045, 0, L2 / 2, 0)],
+    accent: [
+      rbox(0.29, L2 * 0.58, 0.014, 0.005, 0, L2 / 2, w * 0.46 + 0.007),
+      rbox(0.29, L2 * 0.58, 0.014, 0.005, 0, L2 / 2, -w * 0.46 - 0.007),
+    ],
+    safety: [rbox(0.295, 0.06, w * 0.94, 0.008, 0, L2 * 0.16, 0)],
+    joint: [cylZ(R.upper * 0.98, w + 0.08, 0, L2, 0), cylZ(R.upper * 0.98, w + 0.08, 0, 0, 0)],
+    steel: [
+      ...boltsZ(8, R.upper * 0.72, 0, L2, w * 0.5 + 0.045, 0.012, 0.016),
+      ...boltsZ(8, R.upper * 0.72, 0, L2, -w * 0.5 - 0.045, 0.012, 0.016),
+    ],
+    hose: [cylY(0.038, 0.038, 0.15, L2 - 0.15, -0.17, 0, 12)],
   }));
 
   const j3 = node('J3', 0, L2, 0);

@@ -185,7 +185,7 @@ export class Wood {
 
   /** Quality after drying: drying faster than the species tolerates checks the wood. */
   kilnPenalty(species) {
-    const share = this.w.settings.kilnTime / (WOOD[species].kilnSafe * 3600);
+    const share = this.w.settings.kilnTime / (WOOD[species].kilnSafe * 300);
     return share >= 1 ? 0 : (1 - share) * 0.5;
   }
 

@@ -6,6 +6,7 @@ import { LINE_Y, TRAY_H, PIECE_Y } from '../../../shared/zones.js';
 import { live } from '../../net/client.js';
 import { simNow } from '../clock.js';
 import { buildProduct, poseProduct, trayState } from './products3d.js';
+import { getBrushedMetalPBR, getPowderCoatBump } from './pbrTextures.js';
 
 const W = 1.05;            // ancho útil
 const PITCH = 0.3;
@@ -59,25 +60,34 @@ export function Conveyor({ conveyor }) {
     }
   }, [data]);
 
+  const metalPbr = useMemo(() => getBrushedMetalPBR(), []);
+  const powderBump = useMemo(() => getPowderCoatBump(), []);
+
   return (
     <group>
       <instancedMesh ref={rollers} args={[null, null, Math.max(1, data.roll.length)]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.04, 0.04, W, 12]} /><meshStandardMaterial color="#c4cbd3" metalness={0.88} roughness={0.24} />
+        <cylinderGeometry args={[0.04, 0.04, W, 14]} />
+        <meshStandardMaterial color="#cfd7e0" metalness={0.92} roughness={0.22} bumpMap={metalPbr.bumpMap} roughnessMap={metalPbr.roughnessMap} bumpScale={0.002} />
       </instancedMesh>
       <instancedMesh ref={rails} args={[null, null, Math.max(1, data.rail.length)]} castShadow>
-        <boxGeometry args={[1, 0.15, 0.065]} /><meshStandardMaterial color="#2f629c" metalness={0.56} roughness={0.38} />
+        <boxGeometry args={[1, 0.16, 0.07]} />
+        <meshPhysicalMaterial color="#255792" metalness={0.54} roughness={0.32} clearcoat={0.45} bumpMap={powderBump} bumpScale={0.002} />
       </instancedMesh>
       <instancedMesh ref={legs} args={[null, null, Math.max(1, data.leg.length)]} castShadow>
-        <boxGeometry args={[0.065, LINE_Y - 0.1, 0.065]} /><meshStandardMaterial color="#4b5563" metalness={0.74} roughness={0.34} />
+        <boxGeometry args={[0.07, LINE_Y - 0.1, 0.07]} />
+        <meshStandardMaterial color="#404b59" metalness={0.78} roughness={0.3} bumpMap={powderBump} bumpScale={0.002} />
       </instancedMesh>
       <instancedMesh ref={feet} args={[null, null, Math.max(1, data.foot.length)]}>
-        <boxGeometry args={[0.13, 0.04, 0.13]} /><meshStandardMaterial color="#1f2937" metalness={0.5} roughness={0.6} />
+        <boxGeometry args={[0.14, 0.045, 0.14]} />
+        <meshStandardMaterial color="#18202a" metalness={0.45} roughness={0.62} />
       </instancedMesh>
       <instancedMesh ref={braces} args={[null, null, Math.max(1, data.brace.length)]}>
-        <boxGeometry args={[0.045, 0.045, W]} /><meshStandardMaterial color="#4b5563" metalness={0.72} roughness={0.36} />
+        <boxGeometry args={[0.048, 0.048, W]} />
+        <meshStandardMaterial color="#404b59" metalness={0.76} roughness={0.32} />
       </instancedMesh>
       <instancedMesh ref={corners} args={[null, null, Math.max(1, data.corner.length)]} castShadow>
-        <boxGeometry args={[W + 0.22, 0.13, W + 0.22]} /><meshStandardMaterial color="#254e7d" metalness={0.58} roughness={0.38} />
+        <boxGeometry args={[W + 0.24, 0.14, W + 0.24]} />
+        <meshPhysicalMaterial color="#1d4473" metalness={0.58} roughness={0.32} clearcoat={0.4} bumpMap={powderBump} bumpScale={0.002} />
       </instancedMesh>
     </group>
   );
@@ -87,8 +97,10 @@ export function Conveyor({ conveyor }) {
 export function LineTrays({ conveyor }) {
   const root = useRef(null);
   const pool = useRef(new Map());
-  const trayGeo = useMemo(() => new THREE.BoxGeometry(1.95, TRAY_H, 0.98), []);
-  const trayMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2b3036', metalness: 0.4, roughness: 0.6 }), []);
+  const trayGeo = useMemo(() => new THREE.BoxGeometry(1.96, TRAY_H, 1.0), []);
+  const pinGeo = useMemo(() => new THREE.CylinderGeometry(0.025, 0.028, 0.035, 10), []);
+  const trayMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#242b34', metalness: 0.48, roughness: 0.48, bumpMap: getPowderCoatBump(), bumpScale: 0.003 }), []);
+  const pinMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#eab308', metalness: 0.35, roughness: 0.35 }), []);
   useFrame(() => {
     const tk = live.tick;
     if (!tk || !root.current) return;
@@ -103,9 +115,15 @@ export function LineTrays({ conveyor }) {
         const group = new THREE.Group();
         const plate = new THREE.Mesh(trayGeo, trayMat);
         plate.position.y = LINE_Y + TRAY_H / 2; plate.castShadow = true; plate.receiveShadow = true;
+        group.add(plate);
+        for (const [px, pz] of [[-0.9, -0.43], [0.9, -0.43], [-0.9, 0.43], [0.9, 0.43]]) {
+          const pin = new THREE.Mesh(pinGeo, pinMat);
+          pin.position.set(px, LINE_Y + TRAY_H + 0.014, pz);
+          group.add(pin);
+        }
         const prod = buildProduct(tray.product);
         prod.position.y = PIECE_Y;
-        group.add(plate, prod);
+        group.add(prod);
         root.current.add(group);
         e = { group, prod, product: tray.product };
         pool.current.set(tray.uid, e);

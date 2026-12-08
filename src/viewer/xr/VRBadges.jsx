@@ -35,7 +35,7 @@ function drawBar(ctx, x, y, w, h, pct, color) {
 export function VRRobotBadge({ robotId, position = [0, 3.15, 0] }) {
   const xrPresenting = useUI((s) => s.xrPresenting);
   const selected = useUI((s) => s.selected === robotId);
-  const { gl, camera } = useThree();
+  const { camera } = useThree();
   const groupRef = useRef(null);
   const lastDraw = useRef(-10);
   const drawInterval = useMemo(() => 0.42 + Math.random() * 0.14, []);
@@ -57,8 +57,7 @@ export function VRRobotBadge({ robotId, position = [0, 3.15, 0] }) {
 
   useFrame(({ clock }) => {
     if (!xrPresenting || !groupRef.current) return;
-    const xrCam = gl.xr.isPresenting ? gl.xr.getCamera() : camera;
-    xrCam.getWorldPosition(TMP_CAM);
+    camera.getWorldPosition(TMP_CAM);
     groupRef.current.getWorldPosition(TMP_POS);
     // Orientar suavemente hacia el usuario en horizontal (sin inclinación molesta)
     groupRef.current.lookAt(TMP_CAM.x, TMP_POS.y, TMP_CAM.z);
@@ -162,7 +161,7 @@ export function VRRobotBadge({ robotId, position = [0, 3.15, 0] }) {
 export function VRAgvBadge({ agvIndex, id, position = [0, 2.15, 0] }) {
   const xrPresenting = useUI((s) => s.xrPresenting);
   const selected = useUI((s) => s.selected === id);
-  const { gl, camera } = useThree();
+  const { camera } = useThree();
   const groupRef = useRef(null);
   const lastDraw = useRef(-10);
   const drawInterval = useMemo(() => 0.36 + Math.random() * 0.14, []);
@@ -184,8 +183,7 @@ export function VRAgvBadge({ agvIndex, id, position = [0, 2.15, 0] }) {
 
   useFrame(({ clock }) => {
     if (!xrPresenting || !groupRef.current) return;
-    const xrCam = gl.xr.isPresenting ? gl.xr.getCamera() : camera;
-    xrCam.getWorldPosition(TMP_CAM);
+    camera.getWorldPosition(TMP_CAM);
     groupRef.current.getWorldPosition(TMP_POS);
     groupRef.current.lookAt(TMP_CAM.x, TMP_POS.y, TMP_CAM.z);
 
@@ -273,8 +271,8 @@ export function VRAgvBadge({ agvIndex, id, position = [0, 2.15, 0] }) {
   );
 }
 
-const HUD_OFFSET = new THREE.Vector3(0.35, -0.10, -0.92);
-const HUD_TILT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.04, -0.28, 0));
+const HUD_OFFSET = new THREE.Vector3(0.24, -0.10, -0.82);
+const HUD_TILT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.03, -0.22, 0));
 const HUD_POS = new THREE.Vector3();
 const HUD_CAM_POS = new THREE.Vector3();
 const HUD_CAM_QUAT = new THREE.Quaternion();
@@ -282,17 +280,18 @@ const HUD_TARGET_QUAT = new THREE.Quaternion();
 
 /**
  * Ventanita HUD fija a la derecha de la visión de la cámara en VR con los controles de movimiento.
- * Sigue suavemente la mirada del usuario y se renderiza siempre visible en el lateral derecho.
+ * Usa `camera` (hija de `rig`) para seguir fielmente tanto la cabeza como el giro del rig.
  */
-export function VRControlsHud() {
+export function VRControlsHud({ visible = false }) {
   const xrPresenting = useUI((s) => s.xrPresenting);
-  const { gl, camera } = useThree();
+  const { camera } = useThree();
   const groupRef = useRef(null);
   const initialized = useRef(false);
+  const active = xrPresenting && visible;
 
   const texture = useMemo(() => {
-    const W = 768;
-    const H = 560;
+    const W = 896;
+    const H = 640;
     const c = document.createElement('canvas');
     c.width = W;
     c.height = H;
@@ -300,58 +299,61 @@ export function VRControlsHud() {
 
     ctx.clearRect(0, 0, W, H);
 
-    // Panel oscuro translúcido de alta legibilidad
-    ctx.fillStyle = 'rgba(9, 17, 27, 0.86)';
-    rr(ctx, 10, 10, W - 20, H - 20, 26);
+    // Panel oscuro de muy alto contraste (opaco 94% para lectura perfecta sobre cualquier fondo)
+    ctx.fillStyle = 'rgba(8, 15, 25, 0.94)';
+    rr(ctx, 8, 8, W - 16, H - 16, 28);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 6;
     ctx.stroke();
 
-    // Franja superior de acento cian
-    ctx.fillStyle = '#38bdf8';
-    rr(ctx, 10, 10, W - 20, 14, 12);
+    // Cabecera azul oscura
+    ctx.fillStyle = '#0f2238';
+    rr(ctx, 12, 12, W - 24, 92, 22);
     ctx.fill();
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(12, 98, W - 24, 4);
 
-    // Título
+    // Título grande y nítido
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f8fafc';
-    ctx.font = '800 32px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText('CONTROLES DE MOVIMIENTO', 38, 62);
-
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
-    ctx.fillRect(36, 94, W - 72, 2);
+    ctx.font = '800 38px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('CONTROLES VR', 40, 58);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '700 24px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('MOVIMIENTO', W - 40, 58);
 
     const rows = [
-      ['Stick Der.', 'Caminar y desplazarse lateral', '#38bdf8'],
-      ['Gatillo Der. / A', 'Saltar · Pulsar botones', '#4ade80'],
-      ['Stick Izq.', 'Girar cámara y caminar', '#38bdf8'],
-      ['Gatillo Izq.', 'Seleccionar robot / AGV', '#4ade80'],
-      ['Grip (Agarrar)', 'Coger y mover la Tablet VR', '#fbbf24'],
-      ['Botón X', 'Teletransporte al suelo', '#a78bfa'],
-      ['Botón B / Y', 'Mostrar u ocultar Tablet VR', '#f472b6'],
+      ['STICK DER.', 'Caminar / Lateral', '#38bdf8'],
+      ['STICK IZQ.', 'Girar / Caminar', '#38bdf8'],
+      ['GATILLO DER.', 'Saltar · Pulsar', '#4ade80'],
+      ['GATILLO IZQ.', 'Seleccionar 3D', '#4ade80'],
+      ['GRIP LATERAL', 'Mover Tablet VR', '#fbbf24'],
+      ['BOTÓN X (IZQ.)', 'Teletransporte', '#a78bfa'],
+      ['BOTÓN Y (IZQ.)', 'Mostrar / Ocultar Tablet', '#f472b6'],
+      ['BOTÓN B (DER.)', 'Cerrar este menú', '#94a3b8'],
     ];
 
     rows.forEach(([key, desc, col], i) => {
-      const y = 132 + i * 58;
-      // Pastilla de tecla/botón
-      ctx.fillStyle = `${col}22`;
-      rr(ctx, 36, y - 20, 232, 42, 10);
+      const y = 136 + i * 62;
+      ctx.fillStyle = `${col}2a`;
+      rr(ctx, 34, y - 22, 300, 46, 12);
       ctx.fill();
-      ctx.strokeStyle = `${col}99`;
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3;
       ctx.stroke();
 
-      ctx.fillStyle = col;
-      ctx.font = '800 22px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 24px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(key, 152, y + 1);
+      ctx.fillText(key, 184, y + 2);
 
-      ctx.fillStyle = '#e2e8f0';
-      ctx.font = '600 24px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = '#f1f5f9';
+      ctx.font = '700 28px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(desc, 286, y + 1);
+      ctx.fillText(desc, 356, y + 2);
     });
 
     const tex = new THREE.CanvasTexture(c);
@@ -366,14 +368,15 @@ export function VRControlsHud() {
   useEffect(() => () => texture.dispose(), [texture]);
 
   useEffect(() => {
-    if (!xrPresenting) initialized.current = false;
-  }, [xrPresenting]);
+    if (!active) initialized.current = false;
+  }, [active]);
 
   useFrame((_, rawDt) => {
-    if (!xrPresenting || !groupRef.current) return;
-    const xrCam = gl.xr.isPresenting ? gl.xr.getCamera() : camera;
-    xrCam.getWorldPosition(HUD_CAM_POS);
-    xrCam.getWorldQuaternion(HUD_CAM_QUAT);
+    if (!active || !groupRef.current) return;
+    if (camera.parent) camera.parent.updateMatrixWorld(true);
+    else camera.updateMatrixWorld(true);
+    camera.getWorldPosition(HUD_CAM_POS);
+    camera.getWorldQuaternion(HUD_CAM_QUAT);
 
     HUD_POS.copy(HUD_OFFSET).applyQuaternion(HUD_CAM_QUAT).add(HUD_CAM_POS);
     HUD_TARGET_QUAT.copy(HUD_CAM_QUAT).multiply(HUD_TILT);
@@ -383,18 +386,18 @@ export function VRControlsHud() {
       groupRef.current.quaternion.copy(HUD_TARGET_QUAT);
       initialized.current = true;
     } else {
-      const k = 1 - Math.exp(-Math.min(rawDt, 0.08) * 14);
+      const k = 1 - Math.exp(-Math.min(rawDt, 0.08) * 18);
       groupRef.current.position.lerp(HUD_POS, k);
       groupRef.current.quaternion.slerp(HUD_TARGET_QUAT, k);
     }
   });
 
-  if (!xrPresenting) return null;
+  if (!active) return null;
 
   return (
     <group ref={groupRef} renderOrder={999}>
       <mesh frustumCulled={false} renderOrder={999}>
-        <planeGeometry args={[0.29, 0.212]} />
+        <planeGeometry args={[0.25, 0.178]} />
         <meshBasicMaterial
           map={texture}
           transparent

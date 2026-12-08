@@ -4,8 +4,16 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { HALL } from '../../../shared/config.js';
 import { labelTexture } from '../../utils/labelTexture';
+import {
+  getBrushedMetalPBR,
+  getCladdingPBR,
+  getConcreteFloorPBR,
+  getFenceMeshTexture,
+  getHazardStripeTexture,
+  getPowderCoatBump,
+} from './pbrTextures.js';
 
-export const steel = { color: '#5b6470', metalness: 0.82, roughness: 0.3 };
+export const steel = { color: '#5b6470', metalness: 0.84, roughness: 0.28 };
 
 export function FloorLabel({ text, position, height = 1.1, color = '#ffffff', rotation = [-Math.PI / 2, 0, 0] }) {
   const { texture, aspect } = useMemo(() => labelTexture(text, { color, font: '800 96px "Segoe UI", Roboto, Arial, sans-serif' }), [text, color]);
@@ -18,45 +26,6 @@ export function FloorLabel({ text, position, height = 1.1, color = '#ffffff', ro
 }
 
 const TMP_CAM = new THREE.Vector3();
-
-/** Textura procedural ligera de hormigón pulido con juntas arquitectónicas. */
-function useConcreteFloorTexture() {
-  return useMemo(() => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = '#b4bcc4';
-    ctx.fillRect(0, 0, 512, 512);
-
-    // Variación mineral sutil
-    for (let i = 0; i < 1600; i++) {
-      const x = (i * 97) % 512;
-      const y = (i * 193) % 512;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(30,41,59,0.035)';
-      ctx.fillRect(x, y, 4, 4);
-    }
-
-    // Juntas de dilatación minimalistas
-    ctx.strokeStyle = 'rgba(51, 65, 85, 0.18)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(1, 1, 510, 510);
-    ctx.strokeStyle = 'rgba(51, 65, 85, 0.08)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(256, 0); ctx.lineTo(256, 512);
-    ctx.moveTo(0, 256); ctx.lineTo(512, 256);
-    ctx.stroke();
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(34, 15);
-    tex.anisotropy = 8;
-    return tex;
-  }, []);
-}
 
 /** Textura procedural para el carril principal de AGVs: epoxi oscuro, bordes amarillos, línea discontinua, flechas y rótulo. */
 function useAgvLaneTexture() {
@@ -219,11 +188,16 @@ export function Building() {
   const cols = useRef(null), colFlangeA = useRef(null), colFlangeB = useRef(null), colGuards = useRef(null), roof = useRef(null);
   const mullionsN = useRef(null), mullionsS = useRef(null), mullionsW = useRef(null), mullionsE = useRef(null);
   const wallN = useRef(null), wallS = useRef(null), wallW = useRef(null), wallE = useRef(null);
-  const floorTex = useConcreteFloorTexture();
+  const floorPbr = useMemo(() => getConcreteFloorPBR(), []);
+  const cladLong = useMemo(() => getCladdingPBR(28, 1), []);
+  const cladShort = useMemo(() => getCladdingPBR(13, 1), []);
+  const metalPbr = useMemo(() => getBrushedMetalPBR(), []);
+  const powderBump = useMemo(() => getPowderCoatBump(), []);
+  const hazardTex = useMemo(() => getHazardStripeTexture(2), []);
   const winTex = useWindowGlassTexture();
   const agvLaneTex = useAgvLaneTexture();
   const agvBranchTex = useAgvBranchTexture();
-  useEffect(() => () => { floorTex.dispose(); winTex.dispose(); agvLaneTex.dispose(); agvBranchTex.dispose(); }, [floorTex, winTex, agvLaneTex, agvBranchTex]);
+  useEffect(() => () => { winTex.dispose(); agvLaneTex.dispose(); agvBranchTex.dispose(); }, [winTex, agvLaneTex, agvBranchTex]);
 
   useFrame(({ camera }) => {
     camera.getWorldPosition(TMP_CAM);
@@ -279,23 +253,32 @@ export function Building() {
     mullionsE.current.instanceMatrix.needsUpdate = true;
   }, [colXs, winXs, winZs]);
 
-  const wall = { color: '#e4e8ed', roughness: 0.88, side: THREE.FrontSide };
+  const wallLong = { map: cladLong.map, bumpMap: cladLong.bumpMap, bumpScale: 0.035, roughness: 0.68, metalness: 0.18, side: THREE.FrontSide };
+  const wallShort = { map: cladShort.map, bumpMap: cladShort.bumpMap, bumpScale: 0.035, roughness: 0.68, metalness: 0.18, side: THREE.FrontSide };
   const windowGlass = {
     map: winTex,
     emissive: '#cce4f7',
-    emissiveIntensity: 0.32,
-    metalness: 0.18,
-    roughness: 0.1,
+    emissiveIntensity: 0.42,
+    metalness: 0.22,
+    roughness: 0.06,
     side: THREE.FrontSide,
   };
-  const frameMat = { color: '#394350', metalness: 0.68, roughness: 0.34 };
+  const frameMat = { color: '#313b47', metalness: 0.74, roughness: 0.3, bumpMap: powderBump, bumpScale: 0.002 };
 
   return (
     <group>
-      {/* Suelo de hormigón pulido industrial */}
+      {/* Suelo de hormigón pulido industrial con epoxi PBR (albedo + roughness + bump) */}
       <mesh receiveShadow position={[cx, -0.05, 0]}>
         <boxGeometry args={[W, 0.1, D]} />
-        <meshStandardMaterial map={floorTex} roughness={0.64} metalness={0.06} />
+        <meshStandardMaterial
+          map={floorPbr.map}
+          roughnessMap={floorPbr.roughnessMap}
+          bumpMap={floorPbr.bumpMap}
+          bumpScale={0.012}
+          roughness={0.86}
+          metalness={0.14}
+          envMapIntensity={1.15}
+        />
       </mesh>
 
       {/* Red de carriles AGV marcada en el suelo + pasos peatonales de seguridad */}
@@ -347,17 +330,17 @@ export function Building() {
         { ref: wallS, mRef: mullionsS, zWall: HALL.z1, zIn: HALL.z1 - 0.02, rotY: Math.PI, inset: -0.06 },
       ].map(({ ref, mRef, zWall, zIn, rotY, inset }) => (
         <group key={zWall} ref={ref}>
-          <mesh position={[cx, HALL.h / 2, zWall]} rotation={[0, rotY, 0]}>
+          <mesh position={[cx, HALL.h / 2, zWall]} rotation={[0, rotY, 0]} receiveShadow>
             <planeGeometry args={[W, HALL.h]} />
-            <meshStandardMaterial {...wall} />
+            <meshStandardMaterial {...wallLong} />
           </mesh>
-          <mesh position={[cx, 1.1, zIn]} rotation={[0, rotY, 0]}>
+          <mesh position={[cx, 1.1, zIn]} rotation={[0, rotY, 0]} receiveShadow>
             <planeGeometry args={[W, 2.2]} />
-            <meshStandardMaterial color="#38424f" roughness={0.82} />
+            <meshStandardMaterial color="#343f4c" roughness={0.78} metalness={0.12} bumpMap={powderBump} bumpScale={0.008} />
           </mesh>
           <mesh position={[cx, 2.22, zIn + inset]} rotation={[0, rotY, 0]}>
-            <boxGeometry args={[W, 0.07, 0.05]} />
-            <meshStandardMaterial color="#9aa4b0" metalness={0.78} roughness={0.3} />
+            <boxGeometry args={[W, 0.08, 0.06]} />
+            <meshStandardMaterial color="#a6b1be" metalness={0.84} roughness={0.24} bumpMap={metalPbr.bumpMap} roughnessMap={metalPbr.roughnessMap} />
           </mesh>
           <mesh position={[cx, 8.8, zIn + inset * 0.5]} rotation={[0, rotY, 0]}>
             <planeGeometry args={[W - 1.2, 2.4]} />
@@ -382,17 +365,17 @@ export function Building() {
         { ref: wallE, mRef: mullionsE, xWall: HALL.x1, xIn: HALL.x1 - 0.02, rotY: -Math.PI / 2, inset: -0.06 },
       ].map(({ ref, mRef, xWall, xIn, rotY, inset }) => (
         <group key={xWall} ref={ref}>
-          <mesh position={[xWall, HALL.h / 2, 0]} rotation={[0, rotY, 0]}>
+          <mesh position={[xWall, HALL.h / 2, 0]} rotation={[0, rotY, 0]} receiveShadow>
             <planeGeometry args={[D, HALL.h]} />
-            <meshStandardMaterial {...wall} />
+            <meshStandardMaterial {...wallShort} />
           </mesh>
-          <mesh position={[xIn, 1.1, 0]} rotation={[0, rotY, 0]}>
+          <mesh position={[xIn, 1.1, 0]} rotation={[0, rotY, 0]} receiveShadow>
             <planeGeometry args={[D, 2.2]} />
-            <meshStandardMaterial color="#38424f" roughness={0.82} />
+            <meshStandardMaterial color="#343f4c" roughness={0.78} metalness={0.12} bumpMap={powderBump} bumpScale={0.008} />
           </mesh>
           <mesh position={[xIn + inset, 2.22, 0]}>
-            <boxGeometry args={[0.05, 0.07, D]} />
-            <meshStandardMaterial color="#9aa4b0" metalness={0.78} roughness={0.3} />
+            <boxGeometry args={[0.06, 0.08, D]} />
+            <meshStandardMaterial color="#a6b1be" metalness={0.84} roughness={0.24} bumpMap={metalPbr.bumpMap} roughnessMap={metalPbr.roughnessMap} />
           </mesh>
           <mesh position={[xIn + inset * 0.5, 8.8, 0]} rotation={[0, rotY, 0]}>
             <planeGeometry args={[D - 1.2, 2.4]} />
@@ -425,12 +408,27 @@ export function Building() {
         <meshStandardMaterial color="#2c3540" metalness={0.74} roughness={0.32} />
       </instancedMesh>
       <instancedMesh ref={colGuards} args={[null, null, colXs.length * 2]} receiveShadow>
-        <boxGeometry args={[0.52, 1.1, 0.54]} />
-        <meshStandardMaterial color="#eab308" metalness={0.28} roughness={0.45} />
+        <boxGeometry args={[0.54, 1.15, 0.56]} />
+        <meshStandardMaterial map={hazardTex} metalness={0.22} roughness={0.44} />
       </instancedMesh>
 
-      {/* Estructura de cubierta en cercha de acero y lucernarios (visible desde el interior / VR) */}
+      {/* Estructura de cubierta en cercha de acero, chapa superior, conductos aéreos y lucernarios (visible en VR) */}
       <group ref={roof}>
+        {/* Cubierta arquitectónica metálica interior (cierra visualmente el cielo de la nave en VR) */}
+        <mesh position={[cx, HALL.h + 1.24, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[W, D]} />
+          <meshStandardMaterial map={cladLong.map} bumpMap={cladLong.bumpMap} bumpScale={0.03} color="#cad3de" metalness={0.32} roughness={0.62} />
+        </mesh>
+        {/* Colector principal aéreo de aspiración de serrín sobre la línea de producción */}
+        <mesh position={[-4, HALL.h - 1.55, -14.5]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.38, 0.38, 92, 18]} />
+          <meshStandardMaterial color="#b4bec8" metalness={0.82} roughness={0.26} bumpMap={metalPbr.bumpMap} roughnessMap={metalPbr.roughnessMap} />
+        </mesh>
+        {/* Bandeja portacables industrial aérea a lo largo de la nave */}
+        <mesh position={[0, HALL.h - 1.9, -6.2]}>
+          <boxGeometry args={[108, 0.08, 0.65]} />
+          <meshStandardMaterial color="#334155" metalness={0.76} roughness={0.34} />
+        </mesh>
         {colXs.map((x) => (
           <group key={x} position={[x, HALL.h, 0]}>
             <mesh castShadow>
@@ -457,9 +455,9 @@ export function Building() {
         ))}
         {/* Lucernarios corridos en cubierta para luz cenital natural en VR */}
         {[-12, 12].map((z) => (
-          <mesh key={`sky-${z}`} position={[cx, HALL.h + 0.55, z]} rotation={[Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[W - 8, 4.2]} />
-            <meshStandardMaterial color="#e6f2fa" emissive="#d8ebf8" emissiveIntensity={0.45} roughness={0.2} side={THREE.DoubleSide} />
+          <mesh key={`sky-${z}`} position={[cx, HALL.h + 1.15, z]} rotation={[Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[W - 8, 4.4]} />
+            <meshStandardMaterial color="#eef7ff" emissive="#d8eeff" emissiveIntensity={0.85} roughness={0.15} toneMapped={false} side={THREE.DoubleSide} />
           </mesh>
         ))}
       </group>
@@ -558,27 +556,28 @@ export function Fence({ cx, cz, lx, lz, gaps = [], tint = '#8ea4b8', curtains = 
     topRails.current.instanceMatrix.needsUpdate = true;
     botRails.current.instanceMatrix.needsUpdate = true;
   }, [postM, baseM, panelM, topM, botM]);
+  const fenceTex = useMemo(() => getFenceMeshTexture(tint), [tint]);
   return (
     <group>
       <instancedMesh ref={posts} args={[null, null, postM.length]} castShadow>
-        <boxGeometry args={[0.07, 2.2, 0.07]} />
-        <meshStandardMaterial color="#262f3a" metalness={0.68} roughness={0.34} />
+        <boxGeometry args={[0.075, 2.2, 0.075]} />
+        <meshStandardMaterial color="#232c37" metalness={0.72} roughness={0.32} />
       </instancedMesh>
       <instancedMesh ref={bases} args={[null, null, baseM.length]}>
-        <boxGeometry args={[0.16, 0.04, 0.16]} />
-        <meshStandardMaterial color="#eab308" metalness={0.3} roughness={0.42} />
+        <boxGeometry args={[0.17, 0.045, 0.17]} />
+        <meshStandardMaterial color="#eab308" metalness={0.32} roughness={0.4} />
       </instancedMesh>
       <instancedMesh ref={topRails} args={[null, null, topM.length]}>
-        <boxGeometry args={[1, 0.05, 0.05]} />
-        <meshStandardMaterial color="#334155" metalness={0.72} roughness={0.32} />
+        <boxGeometry args={[1, 0.055, 0.055]} />
+        <meshStandardMaterial color="#334155" metalness={0.76} roughness={0.3} />
       </instancedMesh>
       <instancedMesh ref={botRails} args={[null, null, botM.length]}>
-        <boxGeometry args={[1, 0.08, 0.05]} />
-        <meshStandardMaterial color="#334155" metalness={0.72} roughness={0.32} />
+        <boxGeometry args={[1, 0.085, 0.055]} />
+        <meshStandardMaterial color="#334155" metalness={0.76} roughness={0.3} />
       </instancedMesh>
       <instancedMesh ref={panels} args={[null, null, panelM.length]}>
         <boxGeometry args={[1, 1.9, 0.016]} />
-        <meshStandardMaterial color={tint} transparent opacity={0.18} metalness={0.25} roughness={0.12} side={THREE.DoubleSide} depthWrite={false} />
+        <meshStandardMaterial map={fenceTex} transparent opacity={0.86} metalness={0.45} roughness={0.28} side={THREE.DoubleSide} depthWrite={false} />
       </instancedMesh>
       {curtains.map(([x, z], i) => (
         <group key={i}>

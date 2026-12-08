@@ -574,7 +574,7 @@ function Sim({ st, act, toast }) {
       </section>
       <section className="card">
         <h2>Proceso</h2>
-        <label className="lbl">Secado por pila: {Math.round(S.kilnTime / 60)} min<input type="range" min="10" max="240" step="5" value={Math.round(S.kilnTime / 60)} onChange={(e) => act('setSetting', { key: 'kilnTime', value: +e.target.value * 60 })} /></label>
+        <label className="lbl">Secado por pila: {Math.round(S.kilnTime / 60)} min<input type="range" min="1" max="120" step="1" value={Math.round(S.kilnTime / 60)} onChange={(e) => act('setSetting', { key: 'kilnTime', value: +e.target.value * 60 })} /></label>
         <label className="lbl">Cepillado por unidad: {S.cepTime} s<input type="range" min="10" max="90" value={S.cepTime} onChange={(e) => act('setSetting', { key: 'cepTime', value: +e.target.value })} /></label>
       </section>
       <section className="card">

@@ -19,6 +19,7 @@ import { simNow } from '../clock.js';
 import { useRobotModel, applyJoints, STATUS_COLOR } from '../../components/robotCommon';
 import { useUI } from '../ui.js';
 import { VRRobotBadge } from '../xr/VRBadges.jsx';
+import { getBrushedMetalPBR, getHazardStripeTexture, getPowderCoatBump } from './pbrTextures.js';
 
 const PARK = [0, 0.55, 1.15, 0, -1.25, 0];
 const hash = (i, n) => { const x = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453; return x - Math.floor(x); };
@@ -82,27 +83,38 @@ function useEffects(model, cellId, modelKey) {
     const A = new THREE.Object3D(); A.position.set(S.L3 * 0.38 - 0.05, S.a3 + R.fore * 1.25, 0); j3.add(A);
     const B = new THREE.Object3D(); B.position.set(0.08, R.wrist * 1.35, 0); j6.add(B);
     fx.dress = makeDressPack(model.root, A, B, { r: R.wrist * 0.3, sag: cellId === 'BAR' ? 0.12 : 0.16 });
-    if (cellId === 'CNC') fx.chips = particles(model.tcp, 18, '#d9b27a', 0.025);
+    if (cellId === 'CNC') fx.chips = particles(model.tcp, 26, '#e2bd84', 0.028);
     if (cellId === 'LIJ') {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), new THREE.MeshBasicMaterial({ color: '#e8d2a8', transparent: true, opacity: 0.35, depthWrite: false }));
+      const puff = new THREE.Group();
+      const m1 = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), new THREE.MeshBasicMaterial({ color: '#ead5ae', transparent: true, opacity: 0.34, depthWrite: false }));
+      const m2 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), new THREE.MeshBasicMaterial({ color: '#f5e6c8', transparent: true, opacity: 0.45, depthWrite: false }));
+      m2.position.set(0.03, 0.03, 0);
+      puff.add(m1, m2);
       puff.position.x = 0.02; puff.visible = false;
       model.tcp.add(puff);
       fx.dust = puff;
     }
     if (cellId === 'ENS') {
-      fx.screwFlash = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), additive('#fff2c0', 0.9));
+      fx.screwFlash = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), additive('#fff4c4', 0.95));
       fx.screwFlash.position.set(0, 0.24, 0); fx.screwFlash.visible = false;
       model.tcp.add(fx.screwFlash);
     }
     if (cellId === 'BAR') {
-      const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(0.22, 0.42, 24, 1, true).rotateZ(Math.PI / 2).translate(0.21, 0, 0),
-        new THREE.MeshBasicMaterial({ color: '#d9a865', transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }),
+      const sprayGrp = new THREE.Group();
+      const outer = new THREE.Mesh(
+        new THREE.ConeGeometry(0.24, 0.46, 24, 1, true).rotateZ(Math.PI / 2).translate(0.23, 0, 0),
+        new THREE.MeshBasicMaterial({ color: '#e0b06d', transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }),
       );
-      cone.scale.set(1, 1, 0.35);
-      cone.visible = false;
-      model.tcp.add(cone);
-      fx.spray = cone;
+      const core = new THREE.Mesh(
+        new THREE.ConeGeometry(0.12, 0.44, 18, 1, true).rotateZ(Math.PI / 2).translate(0.22, 0, 0),
+        new THREE.MeshBasicMaterial({ color: '#f8dfc0', transparent: true, opacity: 0.38, side: THREE.DoubleSide, depthWrite: false }),
+      );
+      outer.scale.set(1, 1, 0.36);
+      core.scale.set(1, 1, 0.28);
+      sprayGrp.add(outer, core);
+      sprayGrp.visible = false;
+      model.tcp.add(sprayGrp);
+      fx.spray = sprayGrp;
     }
     return fx;
   }, [model, cellId, modelKey]);
@@ -194,7 +206,13 @@ export function RobotArm({ def }) {
       model.driver.rotation.x += dt * (on ? 60 : 0);
       fx.screwFlash.visible = on && Math.sin(c * 30) > 0.6;
     }
-    if (fx.spray) { fx.spray.visible = action === 'spray'; fx.spray.material.opacity = 0.24 + 0.08 * Math.sin(c * 30); }
+    if (fx.spray) {
+      fx.spray.visible = action === 'spray';
+      if (fx.spray.visible) {
+        fx.spray.children[0].material.opacity = 0.22 + 0.08 * Math.sin(c * 28);
+        fx.spray.children[1].material.opacity = 0.34 + 0.1 * Math.cos(c * 34);
+      }
+    }
 
     let state = r.status;
     if (state === 'RUN' && (r.temp > T_ALARM - 10 || r.rul < 24)) state = 'WARN';
@@ -248,51 +266,56 @@ export function RobotCabinet({ def, at }) {
   const len = Math.hypot(x - rx, z - rz);
   const ang = Math.atan2(-(z - rz), x - rx);
   const led = useRef(null);
+  const { bumpMap: metalBump, roughnessMap: metalRough } = useMemo(() => getBrushedMetalPBR(), []);
+  const powderBump = useMemo(() => getPowderCoatBump(), []);
+  const hazardTex = useMemo(() => getHazardStripeTexture(4), []);
   useFrame(({ clock }) => {
     const r = live.tick?.robots?.[def.id];
     if (!led.current || !r) return;
     const c = r.status === 'FAULT' ? '#ff3030' : r.status === 'MAINT' ? '#2f8cff' : '#29d36a';
     led.current.color.set(c);
     led.current.emissive.set(c);
-    led.current.emissiveIntensity = r.status === 'FAULT' && Math.sin(clock.elapsedTime * 8) < 0 ? 0.2 : 1.6;
+    led.current.emissiveIntensity = r.status === 'FAULT' && Math.sin(clock.elapsedTime * 8) < 0 ? 0.2 : 1.8;
   });
   return (
     <group>
       <group position={[x, 0, z]} rotation={[0, ang + Math.PI / 2, 0]}>
         {/* Zócalo anclado al suelo */}
-        <mesh position={[0, 0.06, 0]} castShadow receiveShadow><boxGeometry args={[0.8, 0.12, 0.6]} /><meshStandardMaterial color="#1f252d" metalness={0.65} roughness={0.4} /></mesh>
-        {/* Cuerpo del armario industrial */}
-        <mesh position={[0, 0.96, 0]} castShadow receiveShadow><boxGeometry args={[0.78, 1.72, 0.56]} /><meshStandardMaterial color="#cfd5dc" metalness={0.42} roughness={0.38} /></mesh>
-        {/* Puerta frontal biselada */}
-        <mesh position={[0, 0.96, 0.285]}><boxGeometry args={[0.71, 1.62, 0.018]} /><meshStandardMaterial color="#dde2e7" metalness={0.38} roughness={0.36} /></mesh>
+        <mesh position={[0, 0.06, 0]} castShadow receiveShadow><boxGeometry args={[0.82, 0.12, 0.62]} /><meshStandardMaterial color="#1a212b" metalness={0.7} roughness={0.36} bumpMap={powderBump} bumpScale={0.003} /></mesh>
+        {/* Cuerpo del armario industrial con recubrimiento powder-coat */}
+        <mesh position={[0, 0.96, 0]} castShadow receiveShadow><boxGeometry args={[0.78, 1.72, 0.56]} /><meshPhysicalMaterial color="#cfd6de" metalness={0.44} roughness={0.32} clearcoat={0.35} bumpMap={powderBump} bumpScale={0.002} /></mesh>
+        {/* Puerta frontal biselada de acero cepillado */}
+        <mesh position={[0, 0.96, 0.285]}><boxGeometry args={[0.71, 1.62, 0.02]} /><meshPhysicalMaterial color="#dde3ea" metalness={0.48} roughness={0.28} clearcoat={0.4} bumpMap={metalBump} roughnessMap={metalRough} bumpScale={0.0018} /></mesh>
+        {/* Maneta metálica de cierre */}
+        <mesh position={[0.29, 0.92, 0.305]}><boxGeometry args={[0.032, 0.18, 0.024]} /><meshStandardMaterial color="#1f2937" metalness={0.8} roughness={0.28} /></mesh>
         {/* Marco de pantalla HMI empotrada */}
-        <mesh position={[0, 1.48, 0.298]}><boxGeometry args={[0.46, 0.28, 0.016]} /><meshStandardMaterial color="#18202a" metalness={0.5} roughness={0.35} /></mesh>
-        <mesh position={[0, 1.48, 0.308]}><boxGeometry args={[0.4, 0.22, 0.004]} /><meshStandardMaterial color="#0b1522" emissive="#0ea5e9" emissiveIntensity={0.65} roughness={0.2} /></mesh>
+        <mesh position={[0, 1.48, 0.298]}><boxGeometry args={[0.46, 0.28, 0.018]} /><meshStandardMaterial color="#141c26" metalness={0.55} roughness={0.32} /></mesh>
+        <mesh position={[0, 1.48, 0.31]}><boxGeometry args={[0.4, 0.22, 0.004]} /><meshStandardMaterial color="#0b1522" emissive="#0ea5e9" emissiveIntensity={1.15} roughness={0.12} toneMapped={false} /></mesh>
         {/* Seta de emergencia con collar amarillo */}
-        <mesh position={[-0.22, 1.18, 0.298]}><boxGeometry args={[0.1, 0.1, 0.016]} /><meshStandardMaterial color="#eab308" roughness={0.4} /></mesh>
-        <mesh position={[-0.22, 1.18, 0.315]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.032, 0.026, 0.028, 16]} /><meshStandardMaterial color="#dc2626" roughness={0.3} /></mesh>
+        <mesh position={[-0.22, 1.18, 0.298]}><boxGeometry args={[0.1, 0.1, 0.016]} /><meshStandardMaterial color="#eab308" roughness={0.35} /></mesh>
+        <mesh position={[-0.22, 1.18, 0.315]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.034, 0.026, 0.03, 18]} /><meshPhysicalMaterial color="#dc2626" roughness={0.22} clearcoat={0.8} /></mesh>
         {/* Seccionador general rotativo */}
-        <mesh position={[0.22, 1.18, 0.302]}><boxGeometry args={[0.09, 0.09, 0.022]} /><meshStandardMaterial color="#eab308" roughness={0.4} /></mesh>
-        <mesh position={[0.22, 1.18, 0.32]}><boxGeometry args={[0.024, 0.075, 0.02]} /><meshStandardMaterial color="#dc2626" roughness={0.35} /></mesh>
+        <mesh position={[0.22, 1.18, 0.302]}><boxGeometry args={[0.09, 0.09, 0.022]} /><meshStandardMaterial color="#eab308" roughness={0.35} /></mesh>
+        <mesh position={[0.22, 1.18, 0.32]}><boxGeometry args={[0.024, 0.075, 0.02]} /><meshStandardMaterial color="#dc2626" roughness={0.3} /></mesh>
         {/* Rejilla de ventilación inferior */}
         {[0.32, 0.40, 0.48, 0.56].map((vy) => (
-          <mesh key={vy} position={[0, vy, 0.298]}><boxGeometry args={[0.52, 0.028, 0.01]} /><meshStandardMaterial color="#374151" metalness={0.6} roughness={0.45} /></mesh>
+          <mesh key={vy} position={[0, vy, 0.298]}><boxGeometry args={[0.52, 0.028, 0.012]} /><meshStandardMaterial color="#2c3542" metalness={0.7} roughness={0.35} /></mesh>
         ))}
         {/* Baliza de estado superior */}
-        <mesh position={[0.28, 1.88, 0]}><cylinderGeometry args={[0.045, 0.05, 0.12, 16]} /><meshStandardMaterial ref={led} color="#29d36a" emissive="#29d36a" emissiveIntensity={1.5} toneMapped={false} /></mesh>
+        <mesh position={[0.28, 1.88, 0]}><cylinderGeometry args={[0.048, 0.052, 0.13, 18]} /><meshStandardMaterial ref={led} color="#29d36a" emissive="#29d36a" emissiveIntensity={1.8} toneMapped={false} /></mesh>
         {/* Colgante de programación (teach pendant) */}
         <group position={[0.44, 1.18, 0.1]} rotation={[0, 0, 0.12]}>
-          <mesh castShadow><boxGeometry args={[0.055, 0.30, 0.22]} /><meshStandardMaterial color="#e6e4dc" metalness={0.2} roughness={0.45} /></mesh>
-          <mesh position={[0.03, 0.03, 0]}><boxGeometry args={[0.004, 0.16, 0.17]} /><meshStandardMaterial color="#0a1520" emissive="#0284c7" emissiveIntensity={0.85} /></mesh>
+          <mesh castShadow><boxGeometry args={[0.055, 0.30, 0.22]} /><meshPhysicalMaterial color="#e6e4dc" metalness={0.18} roughness={0.38} clearcoat={0.3} /></mesh>
+          <mesh position={[0.03, 0.03, 0]}><boxGeometry args={[0.004, 0.16, 0.17]} /><meshStandardMaterial color="#0a1520" emissive="#38bdf8" emissiveIntensity={1.1} toneMapped={false} /></mesh>
         </group>
-        <mesh position={[0, 0.06, -0.36]}><boxGeometry args={[0.8, 0.12, 0.2]} /><meshStandardMaterial color="#374151" metalness={0.6} roughness={0.4} /></mesh>
+        <mesh position={[0, 0.06, -0.36]}><boxGeometry args={[0.8, 0.12, 0.2]} /><meshStandardMaterial color="#374151" metalness={0.65} roughness={0.38} /></mesh>
       </group>
-      {/* Canaleta blindada de cables por el suelo */}
+      {/* Canaleta blindada de cables por el suelo con banda de seguridad */}
       <mesh position={[(x + rx) / 2, 0.032, (z + rz) / 2]} rotation={[0, ang, 0]} receiveShadow>
-        <boxGeometry args={[Math.max(0.1, len - 0.9), 0.064, 0.24]} /><meshStandardMaterial color="#1f252d" roughness={0.7} metalness={0.25} />
+        <boxGeometry args={[Math.max(0.1, len - 0.9), 0.064, 0.26]} /><meshStandardMaterial color="#1f252d" roughness={0.72} metalness={0.28} />
       </mesh>
       <mesh position={[(x + rx) / 2, 0.066, (z + rz) / 2]} rotation={[0, ang, 0]} receiveShadow>
-        <boxGeometry args={[Math.max(0.1, len - 0.94), 0.012, 0.16]} /><meshStandardMaterial color="#eab308" roughness={0.5} metalness={0.2} />
+        <boxGeometry args={[Math.max(0.1, len - 0.94), 0.012, 0.16]} /><meshStandardMaterial map={hazardTex} roughness={0.48} metalness={0.15} />
       </mesh>
     </group>
   );

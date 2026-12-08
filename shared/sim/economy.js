@@ -121,14 +121,15 @@ export class Economy {
   purchase(id) { return this.purchases.find((p) => p.id === id); }
   inTransit(species) { return this.purchases.filter((p) => p.species === species && p.status !== 'RECIBIDO').reduce((a, p) => a + p.logs, 0); }
 
-  buyLogs(species, logs, by = 'Gerencia') {
+  buyLogs(species, logs, by = 'Gerencia', leadRange = null) {
     logs = Math.max(1, Math.min(12, Math.round(logs)));
     if (!SPECIES[species]) return { ok: false, error: 'Especie desconocida' };
     const unit = this.logPrice(species);
     const cost = unit * logs;
     if (this.cash < cost + COSTS.logTransport) return { ok: false, error: 'No hay caja suficiente' };
     const id = `C-${++this.seq.purchase}`;
-    const eta = this.w.t + (40 + this.rng() * 50) * 60;
+    const [minM, spanM] = leadRange || [40, 50];
+    const eta = this.w.t + (minM + this.rng() * spanM) * 60;
     this.purchases.push({ id, species, logs, unit, cost, t: this.w.t, eta, status: 'EN_CAMINO', by });
     this.book('madera', -cost, `${id} · ${logs} troncos de ${SPECIES[species].name.toLowerCase()} a ${unit.toFixed(2)} €`);
     this.book('transporte', -COSTS.logTransport, `${id} · transporte`);

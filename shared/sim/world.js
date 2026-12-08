@@ -30,7 +30,7 @@ export const DEFAULT_SETTINGS = {
   autoSales: true,        // el comercial simulado responde a las ofertas
   autoBuy: true,          // compras automáticas de troncos según el plan
   autoStock: true,        // fabricar para stock mínimo si no hay pedidos
-  kilnTime: 3600,         // s de secado por pila
+  kilnTime: 300,          // s de secado por pila (5 min para flujo ágil)
   cepTime: CEP_TIME,      // s por unidad en la cepilladora
   autoMode: true,         // MODO AUTOMÁTICO: la planta coordina pedidos, plan, compras, máquinas, logística y plantilla
   fefo: true,             // wood twin: FEFO, sprinkler and dry-store proposals
@@ -424,7 +424,7 @@ export class World {
         let v = p.value;
         if (typeof DEFAULT_SETTINGS[p.key] === 'number') { v = Number(v); if (!Number.isFinite(v)) return { ok: false }; }
         if (p.key === 'pace') v = clamp(v, 30, 240);
-        if (p.key === 'kilnTime') v = clamp(v, 600, 6 * 3600);
+        if (p.key === 'kilnTime') v = clamp(v, 60, 6 * 3600);
         if (p.key === 'cepTime') v = clamp(v, 10, 90);
         if (typeof DEFAULT_SETTINGS[p.key] === 'boolean') v = !!v;
         this.settings[p.key] = v;

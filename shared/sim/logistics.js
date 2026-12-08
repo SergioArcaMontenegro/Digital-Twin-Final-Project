@@ -67,9 +67,9 @@ export class Logistics {
     this.saw = { state: 'IDLE', t: 0, logX: ASE.saw.deckX, species: null };
     this.outfeed = null;                    // capa de tablas (especie) en la mesa de salida
     this.stacker = { pos: { x: 12, z: -2, y: 3.6, vac: 0 }, queue: [], carrying: null, state: 'Parado' };
-    this.greenPad = s.greenPad || { species: 'pino', layers: LAYERS_PER_STACK, closing: false, reserved: false };
+    this.greenPad = s.greenPad || { species: 'pino', layers: 2, closing: false, reserved: false };
     this.greenPad.reserved = false;
-    this.kiln = { stacks: s.kilnStacks || [{ species: 'pino', boards: 36, left: 0 }, { species: 'roble', boards: 36, left: 0 }, { species: 'haya', boards: 36, left: 0 }, { species: 'pino', boards: 36, left: 1500 }, { species: 'nogal', boards: 36, left: 2400 }, { species: 'roble', boards: 36, left: 3600 }], doorIn: 0, doorOut: 0 };
+    this.kiln = { stacks: s.kilnStacks || [{ species: 'pino', boards: 36, left: 0 }, { species: 'roble', boards: 36, left: 0 }, { species: 'haya', boards: 36, left: 0 }, { species: 'pino', boards: 36, left: 90 }, { species: 'nogal', boards: 36, left: 180 }, { species: 'roble', boards: 36, left: 270 }], doorIn: 0, doorOut: 0 };
     this.dryPad = s.dryPad || { species: 'pino', boards: 8 };
     if (!this.dryPad.parts) this.dryPad.parts = this.dryPad.boards ? [{ boards: this.dryPad.boards, q: 0.95, mc: MC_TARGET, lots: [], id: null }] : [];
     this.sec = s.sec || Array(6).fill(null);
@@ -88,10 +88,11 @@ export class Logistics {
     this.truck = { state: 'DOCKED', t: 0, x: 0, pallets: [], lastLoad: 0, taskOpen: false };
     this.counters = s.counters || { logs: 0, greenStacks: 0, dryStacks: 0, pallets: 0, shipped: 0, trucks: 0, unloaded: 0 };
     this.agvs = [
-      this.newAgv('AGV-A', 'lift', 0, 'Elevación · pila verde → secadero'),
+      this.newAgv('AGV-A', 'lift', 0, 'Elevación · aserradero → secadero'),
       this.newAgv('AGV-B', 'lift', 1, 'Elevación · secadero → cepilladora'),
       this.newAgv('AGV-C', 'fork', 2, 'Carretilla · palés → almacén'),
       this.newAgv('AGV-D', 'fork', 3, 'Carretilla · almacén → camión'),
+      this.newAgv('AGV-E', 'lift', 4, 'Elevación · aserradero → secadero (apoyo)'),
       this.newForklift(),
     ];
     this.locks = {};
@@ -205,7 +206,7 @@ export class Logistics {
     const need = this.boardsNeeded(species);
     return need > 0 ? need + BOARDS_PER_STACK - this.boardsAvailable(species) : -1;
   }
-  /** Especie que conviene aserrar ahora (o null si no hay demanda). */
+  /** Especie que conviene aserrar ahora (mantiene el aserradero activo si hay troncos y hueco en el secadero). */
   sawPlan() {
     const gp = this.greenPad, W = this.w.wood;
     if (gp.closing) return null;
@@ -215,6 +216,19 @@ export class Logistics {
     if (!best && this.w.settings.fefo && !gp.layers) {
       const urgent = W.urgentSpecies(4);
       if (urgent && W.sawable(urgent) > 0 && this.kiln.stacks.filter((s) => s.left > 0).length < this.kilnCap() - 4) best = urgent;
+    }
+    // Si no hay déficit urgente pero el almacén de secos tiene hueco y hay excedente en el patio, mantener el aserradero activo sin vaciar las pilas
+    const secUsed = this.sec.filter(Boolean).length;
+    if (!best && gp.layers < LAYERS_PER_STACK && secUsed < 4 && this.kiln.stacks.filter((s) => s.left > 0).length < 2) {
+      const floor = this.w.settings.autoMode ? 8 : 4;
+      if (gp.layers > 0 && gp.species && W.sawable(gp.species) > floor) best = gp.species;
+      else {
+        let maxLogs = floor + 1;
+        for (const s of SPECIES_IDS) {
+          const avail = W.sawable(s);
+          if (avail > maxLogs) { maxLogs = avail; best = s; }
+        }
+      }
     }
     if (best && gp.layers > 0 && gp.species !== best) { gp.closing = true; return null; }
     return best;
@@ -277,7 +291,7 @@ export class Logistics {
     if (runQueue(g, dt)) return;
     if (!this.staffed('ASE')) { g.state = 'Sin aserrador'; return; }
     const T = this.logTruck;
-    const SP = 2.4, park = 6;
+    const SP = 4.2, park = 6;
     // 1 · descargar el camión
     if (T.state === 'UNLOADING' && T.logs.length) {
       const sp = T.logs[T.logs.length - 1];
@@ -289,13 +303,13 @@ export class Logistics {
         g.fromTruck = true;
         g.queue.push(
           { to: { x: from[0], z: from[2], y: park }, dur: travel(g.pos, { x: from[0], z: from[2] }, SP) },
-          { to: { y: from[1] + 0.4 }, dur: 2 },
-          { to: { claw: 1 }, dur: 0.8, done: () => { g.carrying = T.logs.pop(); g.toPile = true; } },
-          { to: { y: park }, dur: 2 },
+          { to: { y: from[1] + 0.4 }, dur: 1.0 },
+          { to: { claw: 1 }, dur: 0.45, done: () => { g.carrying = T.logs.pop(); g.toPile = true; } },
+          { to: { y: park }, dur: 1.0 },
           { to: { x: to[0], z: to[2] }, dur: travel({ x: from[0], z: from[2] }, { x: to[0], z: to[2] }, SP) },
-          { to: { y: to[1] + 0.45 }, dur: 2 },
-          { to: { claw: 0 }, dur: 0.8, done: () => { this.yard[g.carrying]++; this.w.wood.logArrived(g.carrying, pid); g.carrying = null; g.toPile = false; g.fromTruck = false; this.counters.unloaded++; } },
-          { to: { y: park }, dur: 1.8 },
+          { to: { y: to[1] + 0.45 }, dur: 1.0 },
+          { to: { claw: 0 }, dur: 0.45, done: () => { this.yard[g.carrying]++; this.w.wood.logArrived(g.carrying, pid); g.carrying = null; g.toPile = false; g.fromTruck = false; this.counters.unloaded++; } },
+          { to: { y: park }, dur: 0.9 },
         );
         return;
       }
@@ -313,14 +327,13 @@ export class Logistics {
     g.reserved = sp; g.lot = lot?.id || null;
     g.queue.push(
       { to: { x: from[0], z: from[2], y: park }, dur: travel(g.pos, { x: from[0], z: from[2] }, SP) },
-      { to: { y: from[1] + 0.45 }, dur: 2 },
-      { to: { claw: 1 }, dur: 0.8, done: () => { g.carrying = sp; g.reserved = null; } },
-      { to: { y: park }, dur: 2 },
+      { to: { y: from[1] + 0.45 }, dur: 1.0 },
+      { to: { claw: 1 }, dur: 0.45, done: () => { g.carrying = sp; g.reserved = null; } },
+      { to: { y: park }, dur: 1.0 },
       { to: { ...deck }, dur: travel({ x: from[0], z: from[2] }, deck, SP) },
-      { to: { y: ASE.saw.y + 0.75 }, dur: 2 },
-      { to: { claw: 0 }, dur: 0.8, done: () => { this.deck = g.carrying; this.deckLot = g.lot; g.lot = null; g.carrying = null; } },
-      { to: { y: park }, dur: 1.8 },
-      { to: { x: -10, z: 0 }, dur: travel(deck, { x: -10, z: 0 }, SP) },
+      { to: { y: ASE.saw.y + 0.75 }, dur: 1.0 },
+      { to: { claw: 0 }, dur: 0.45, done: () => { this.deck = g.carrying; this.deckLot = g.lot; g.lot = null; g.carrying = null; } },
+      { to: { y: park }, dur: 0.7 },
     );
   }
 
@@ -333,8 +346,8 @@ export class Logistics {
       return;
     }
     s.t += dt;
-    s.logX = ASE.saw.deckX + (ASE.saw.outX - ASE.saw.deckX) * smooth(clamp(s.t / 16, 0, 1));
-    if (s.t >= 16) {
+    s.logX = ASE.saw.deckX + (ASE.saw.outX - ASE.saw.deckX) * smooth(clamp(s.t / 7, 0, 1));
+    if (s.t >= 7) {
       s.state = 'IDLE'; this.outfeed = this.deck; this.outfeedLot = this.deckLot; this.deck = null; this.deckLot = null; this.counters.logs++;
       this.w.wood.sawResidue(s.species);
       this.w.countZone('ASE', 1);
@@ -357,13 +370,13 @@ export class Logistics {
     const pick = { x: ASE.saw.outX, z: ASE.saw.z }, pad = { x: ASE.pad[0], z: ASE.pad[1] };
     const layerY = 0.45 + (gp.layers + 1) * 0.13 + 0.05;
     g.queue.push(
-      { to: { ...pick, y: top }, dur: travel(g.pos, pick, 1.8) },
-      { to: { y: ASE.saw.y + 0.2 }, dur: 1.4 },
-      { to: { vac: 1 }, dur: 0.5, done: () => { g.carrying = this.outfeed; g.lot = this.outfeedLot; this.outfeed = null; this.outfeedLot = null; } },
-      { to: { y: top }, dur: 1.4 },
-      { to: { ...pad }, dur: travel(pick, pad, 1.8) },
-      { to: { y: layerY }, dur: 1.6 },
-      { to: { vac: 0 }, dur: 0.5, done: () => {
+      { to: { ...pick, y: top }, dur: travel(g.pos, pick, 3.2) },
+      { to: { y: ASE.saw.y + 0.2 }, dur: 0.7 },
+      { to: { vac: 1 }, dur: 0.35, done: () => { g.carrying = this.outfeed; g.lot = this.outfeedLot; this.outfeed = null; this.outfeedLot = null; } },
+      { to: { y: top }, dur: 0.7 },
+      { to: { ...pad }, dur: travel(pick, pad, 3.2) },
+      { to: { y: layerY }, dur: 0.8 },
+      { to: { vac: 0 }, dur: 0.35, done: () => {
         const lot = this.w.wood.lot(g.lot);
         if (!gp.layers) { gp.comp = {}; gp.q = lot?.q ?? 1; gp.mc = lot?.mc ?? WOOD[g.carrying].mc0; }
         else gp.q = ((gp.q ?? 1) * gp.layers + (lot?.q ?? 1)) / (gp.layers + 1);
@@ -371,7 +384,7 @@ export class Logistics {
         gp.species = g.carrying; gp.layers++; g.carrying = null; g.lot = null;
         if (gp.layers >= LAYERS_PER_STACK) { this.counters.greenStacks++; this.log('info', `Aserradero: pila verde de ${SPECIES[gp.species].name.toLowerCase()} completa · solicitado AGV-A`); }
       } },
-      { to: { y: top }, dur: 1.4 },
+      { to: { y: top }, dur: 0.7 },
     );
   }
 
@@ -560,18 +573,18 @@ export class Logistics {
       if (Math.hypot(a.x - hp.x, a.z - hp.z) > 0.9) { a.mission = 'Volviendo al aparcamiento'; a.steps = this.toPort(a.homePort); }
       return;
     }
-    if (a.id === 'AGV-A') {
+    if (a.id === 'AGV-A' || a.id === 'AGV-E') {
       const gp = this.greenPad;
       if ((gp.layers >= LAYERS_PER_STACK || (gp.closing && gp.layers > 0)) && !gp.reserved && !this.w.wood.kilnDown() && this.kiln.stacks.filter((s) => s.left > 0).length < this.kilnCap()) {
-        gp.reserved = true;
-        a.mission = 'Hacia la pila verde';
+        gp.reserved = a.id;
+        a.mission = 'Hacia la pila verde (aserradero)';
         a.steps = [
           ...this.toPort('ASE.pad'),
           this.act('lift', 3, () => { a.load = { kind: 'stack', species: gp.species, boards: gp.layers * BOARDS_PER_LOG, dry: false, comp: gp.comp || {}, mc: gp.mc ?? WOOD[gp.species].mc0, q: gp.q ?? 1 }; gp.layers = 0; gp.closing = false; gp.reserved = false; gp.species = null; gp.comp = {}; }),
           { kind: 'call', fn: () => { a.mission = 'Pila verde → secadero'; } },
           ...this.leavePort('ASE.pad'),
           ...this.toPort('KILN.in'),
-          this.act('drop', 4, () => { this.kiln.stacks.push(this.greenToKiln(a.load)); a.load = null; this.log('info', `AGV-A: pila verde entregada al secadero`); }),
+          this.act('drop', 4, () => { this.kiln.stacks.push(this.greenToKiln(a.load)); a.load = null; this.log('info', `${a.id}: pila verde entregada al secadero`); }),
           ...this.leavePort('KILN.in'),
         ];
       }
@@ -677,6 +690,7 @@ export class Logistics {
           'AGV-B': [[-36, 3.4], [-2, 3.4], [-2, -0.4], [-36, -0.4]],
           'AGV-C': [[6, -0.4], [42, -0.4], [42, 3.4], [6, 3.4]],
           'AGV-D': [[18, 3.4], [52, 3.4], [52, -0.4], [18, -0.4]],
+          'AGV-E': [[-21, 3.4], [-45, 3.4], [-45, -0.4], [-21, -0.4]],
         };
         const pts = patrolRoutes[a.id];
         if (pts) {
@@ -888,13 +902,13 @@ export class Logistics {
       a.steps = []; a.path = null; a.atPort = null; a.wait = null; a.waitT = 0; a.reach = 0; a.liftH = 0.15;
       if (a.type === 'lift') a.lift = a.load ? 1 : 0;
       if (!a.load) {
-        if (a.id === 'AGV-A') this.greenPad.reserved = false;
+        if (a.id === 'AGV-A' || a.id === 'AGV-E') if (this.greenPad.reserved === a.id || this.greenPad.reserved === true) this.greenPad.reserved = false;
         if (a.id === 'AGV-C') for (const p of this.pal.pallets) if (p.reserved === a.id) p.reserved = false;
         for (const k of Object.keys(this.slotRes)) if (this.slotRes[k] === a.id) delete this.slotRes[k];
         continue;
       }
       const L = a.load;
-      if (a.id === 'AGV-A') {
+      if (a.id === 'AGV-A' || a.id === 'AGV-E') {
         a.mission = 'Pila verde → secadero';
         a.steps = [...this.toPort('KILN.in'), this.act('drop', 4, () => { this.kiln.stacks.push(this.greenToKiln(L)); a.load = null; }), ...this.leavePort('KILN.in')];
       } else if (a.id === 'AGV-B') {

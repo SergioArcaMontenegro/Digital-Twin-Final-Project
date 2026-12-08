@@ -434,9 +434,9 @@ export function VRTablet({
       const agvs = tk?.logistics?.agvs || [];
       const curAgv = agvs.find((a) => a.id === selected) || agvs[0];
 
-      agvs.slice(0, 5).forEach((a, i) => {
+      agvs.slice(0, 6).forEach((a, i) => {
         const isSel = curAgv && a.id === curAgv.id;
-        const y = 294 + i * 102;
+        const y = 290 + i * 86;
         const stCol = a.state === 'MOVING' ? '#22c55e' : a.state === 'WAIT' ? '#f59e0b' : a.state === 'ACTION' ? '#38bdf8' : '#94a3b8';
         const batCol = a.battery < 25 ? '#ef4444' : a.battery < 50 ? '#f59e0b' : '#22c55e';
         const loadTxt = a.load
@@ -444,42 +444,39 @@ export function VRTablet({
           : 'Sin carga';
 
         ctx.fillStyle = isSel ? '#1b314b' : '#111c2b';
-        rr(ctx, 40, y, CANVAS_W - 80, 88, 16);
+        rr(ctx, 40, y, CANVAS_W - 80, 76, 14);
         ctx.fill();
         ctx.strokeStyle = isSel ? '#38bdf8' : 'rgba(148,163,184,0.2)';
         ctx.lineWidth = isSel ? 3 : 1.5;
         ctx.stroke();
 
         ctx.fillStyle = stCol;
-        rr(ctx, 40, y + 10, 9, 68, 5);
+        rr(ctx, 40, y + 8, 9, 60, 5);
         ctx.fill();
 
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#f8fafc';
-        ctx.font = '800 32px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(a.id, 70, y + 32);
+        ctx.font = '800 30px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(a.id, 70, y + 27);
         ctx.fillStyle = '#94a3b8';
-        ctx.font = '600 20px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(a.type === 'forklift' ? 'Carretillero' : a.type === 'fork' ? 'AGV Horquilla' : 'AMR Elevación', 70, y + 64);
+        ctx.font = '600 19px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(a.type === 'forklift' ? 'Carretilla' : a.type === 'fork' ? 'AGV Horquilla' : 'AMR Elevación', 70, y + 55);
 
-        // Misión y carga
         ctx.fillStyle = '#e2e8f0';
-        ctx.font = '700 26px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(String(a.wait || a.mission || 'En espera').slice(0, 38), 310, y + 32);
+        ctx.font = '700 24px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(String(a.wait || a.mission || 'En espera').slice(0, 38), 310, y + 27);
         ctx.fillStyle = '#94a8be';
-        ctx.font = '600 22px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(`Carga: ${loadTxt}  ·  Recorrido: ${(a.travel / 1000).toFixed(2)} km`, 310, y + 64);
+        ctx.font = '600 20px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(`Carga: ${loadTxt}  ·  Recorrido: ${(a.travel / 1000).toFixed(2)} km`, 310, y + 55);
 
-        // Batería con barra
         ctx.textAlign = 'right';
         ctx.fillStyle = batCol;
-        ctx.font = '800 28px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(`${Math.round(a.battery)} %`, 1670, y + 32);
-        drawMeter(ctx, 1460, y + 54, 210, 14, a.battery / 100, batCol);
+        ctx.font = '800 26px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(`${Math.round(a.battery)} %`, 1670, y + 27);
+        drawMeter(ctx, 1460, y + 48, 210, 12, a.battery / 100, batCol);
 
-        // Píldora de estado
-        drawPill(ctx, CANVAS_W - 64, y + 23, a.state || 'IDLE', stCol, true);
+        drawPill(ctx, CANVAS_W - 64, y + 17, a.state || 'IDLE', stCol, true);
       });
     } else if (tab === 'zonas') {
       ctx.fillStyle = '#e2e8f0';
@@ -494,7 +491,7 @@ export function VRTablet({
         ['BOTÓN AGARRAR (GRIP)', 'Agarrar y mover la Tablet VR con cualquier mano; al soltar queda flotando'],
         ['MANDO IZQUIERDO · JOYSTICK', 'Girar suavemente (izq. / der.) y caminar (adelante / atrás)'],
         ['MANDO IZQUIERDO · GATILLO', 'Seleccionar robots, AGVs o carretilla en 3D y abrir su telemetría'],
-        ['BOTÓN B (DER) / Y (IZQ)', 'Mostrar u ocultar Tablet VR · Botón X: teletransporte al suelo'],
+        ['BOTÓN B (DER) / Y (IZQ)', 'Botón B: Menú de instrucciones · Botón Y: Mostrar u ocultar Tablet VR · Botón X: Teletransporte'],
       ];
       guides.forEach(([title, desc], i) => {
         const y = 296 + i * 124;

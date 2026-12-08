@@ -11,11 +11,24 @@ import * as THREE from 'three';
 import { PRODUCTS, LINE_STATIONS } from '../../../shared/config.js';
 import { PARTS, BLANK, DIMS, woodColor } from '../../../shared/products.js';
 import { cellPlan, partStates } from '../../../shared/timeline.js';
+import { getWoodGrainPBR } from './pbrTextures.js';
 
 const box = new THREE.BoxGeometry(1, 1, 1);
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const smooth = (t) => t * t * (3 - 2 * t);
-const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.72, metalness: 0 });
+const mat = (c, rough = 0.72) => {
+  const { map, bumpMap } = getWoodGrainPBR();
+  return new THREE.MeshPhysicalMaterial({
+    color: c,
+    map,
+    bumpMap,
+    bumpScale: 0.008,
+    roughness: rough,
+    metalness: 0.02,
+    clearcoat: 0,
+    clearcoatRoughness: 0.16,
+  });
+};
 
 /** Crea el grupo de un producto con todas sus representaciones (se muestran según la fase). */
 export function buildProduct(product) {
@@ -108,8 +121,17 @@ export function poseProduct(g, species, tone, st) {
     } else { m.position.set(...pt.lay.p); m.quaternion.copy(qLay); }
     const sanded = Array.isArray(st.sand) ? st.sand[j] : st.sand;
     const base = sanded ? woodColor(species, 'sanded') : woodColor(species, 'planed');
-    if (st.bar > 0) setColor(m, sanded || route.includes('LIJ') ? woodColor(species, 'sanded') : base, woodColor(species, 'finished', tone), st.bar);
-    else setColor(m, st.done ? finalNatural : base);
+    if (st.bar > 0) {
+      setColor(m, sanded || route.includes('LIJ') ? woodColor(species, 'sanded') : base, woodColor(species, 'finished', tone), st.bar);
+      m.material.clearcoat = st.bar * 0.88;
+      m.material.roughness = 0.66 - st.bar * 0.42;
+      m.material.bumpScale = 0.008 * (1 - st.bar * 0.65);
+    } else {
+      setColor(m, st.done ? finalNatural : base);
+      m.material.clearcoat = 0;
+      m.material.roughness = sanded ? 0.54 : 0.74;
+      m.material.bumpScale = sanded ? 0.004 : 0.01;
+    }
   });
 }
 
