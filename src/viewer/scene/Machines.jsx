@@ -150,7 +150,7 @@ function LogPiles() {
   });
   return (
     <group>
-      <group ref={root} userData={{ woodProbe: { kind: 'palStation', index } }}>
+      <group ref={root}>
         {Object.entries(meshes).map(([sp, slots]) => (
           <group key={sp} userData={{ sp, woodProbe: { kind: 'yard', sp } }}>{slots.map((p, i) => <Log key={i} species={sp} position={p} />)}</group>
         ))}
